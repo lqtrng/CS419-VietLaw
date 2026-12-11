@@ -1,1 +1,4 @@
-warehouse/
+miscellaneous/vbpl_raw
+.venv/
+__pycache__/
+source-code/__pycache__

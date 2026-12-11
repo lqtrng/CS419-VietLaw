@@ -15,8 +15,8 @@ law-docs-retrieval/
 │   ├── terms/terms.py    library: term strategies (text -> terms)
 │   ├── index/index.py    library: indexing strategy, stores the index somewhere
 │   ├── query/query.py    library: query-answering strategy, reads the stored index
-│   ├── pipeline.py       wiring of terms / index / query, scored by eval.py
-│   ├── eval.py           scores pipeline.py against a dataset
+│   ├── pipeline.py       wiring of terms / index / query, scored by eval/eval.py
+│   ├── eval/eval.py      scores pipeline.py against a dataset
 │   └── app.py            UI/UX on top of pipeline.py
 └──
 
@@ -24,7 +24,8 @@ law-docs-retrieval/
 - Put code in the file that owns that job. A helper used by one library goes inside that library's folder
   (e.g. `terms/vi_stopwords.py`), never at the top of `source-code/` or the repo root.
 - No new top-level scripts, notebooks, config files or folders without the repo owner's approval.
-- Generated output (built indexes, run results, caches) goes in `warehouse/`, never in `datasets/` or `source-code/`.
+- Built indexes are stored by `InvertedIndex` in `source-code/index/storage/` as `*.pkl` (committed).
+- Other generated output (run results, caches) goes in `miscellaneous/`, never in `datasets/` or `source-code/`.
 
 ## Data
 
