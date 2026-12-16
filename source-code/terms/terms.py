@@ -1,6 +1,13 @@
 # Library for term strategies
 import re
+import unicodedata
 from abc import ABC, abstractmethod
+
+from terms.vi_stopwords import VI_STOPWORDS
+
+
+# Matches Vietnamese legal document codes such as 100/2019/nđ-cp, 01/2009/tt-bnn
+_LEGAL_CODE = r"\d+/\d{4}/[^\W\d_][^\W_]*(?:-[^\W_]+)*"
 
 
 class TermStrategy(ABC):
@@ -41,3 +48,50 @@ class PorterTerms(TermStrategy):
     def __call__(self, text):
         return [self._stem(w) for w in self._TOKEN.findall(text.lower())
                 if w not in self._STOP and len(w) > 1 and not w.isdigit()]
+
+
+class ViSyllableTerms(TermStrategy):
+    """Vietnamese syllable-level terms: Unicode NFC normalization, lowercase, preserves Vietnamese
+    diacritics and legal document codes (e.g. 100/2019/nđ-cp), removes punctuation, single-char
+    tokens, pure numbers, and Vietnamese stopwords."""
+
+    name = "vi-syllable"
+    _TOKEN = re.compile(rf"{_LEGAL_CODE}|[^\W_]+")
+
+    def __call__(self, text: str) -> list[str]:
+        norm = unicodedata.normalize("NFC", text).lower()
+        return [w for w in self._TOKEN.findall(norm)
+                if w not in VI_STOPWORDS and len(w) > 1 and not w.isdigit()]
+
+
+class ViWordTerms(TermStrategy):
+    """Vietnamese word-segmented terms using CRF word segmentation (pyvi ViTokenizer):
+    Unicode NFC normalization, preserves legal document codes, joins multi-syllable compound
+    words with '_' (e.g. 'tài_sản', 'pháp_luật', 'nhà_thầu'), removes stopwords and noise."""
+
+    name = "vi-word"
+    _CODE = re.compile(_LEGAL_CODE, re.IGNORECASE)
+    _TOKEN = re.compile(r"[^\W_]+(?:_[^\W_]+)*")
+
+    def __init__(self):
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            from pyvi import ViTokenizer
+        self._tokenize = ViTokenizer.tokenize
+
+    def __call__(self, text: str) -> list[str]:
+        norm = unicodedata.normalize("NFC", text)
+        codes = {}
+        def _mask(m):
+            key = f"lcode{len(codes)}x"
+            codes[key] = m.group(0).lower()
+            return f" {key} "
+        masked = self._CODE.sub(_mask, norm)
+        segmented = self._tokenize(masked).lower()
+        out = []
+        for w in self._TOKEN.findall(segmented):
+            w = codes.get(w, w)
+            if w not in VI_STOPWORDS and len(w) > 1 and not w.isdigit():
+                out.append(w)
+        return out
