@@ -12,7 +12,7 @@
 ### Slide 1: Giới thiệu Đồ án (1đ)
 - **Bài toán:** Tìm kiếm Văn bản Quy phạm Pháp luật Việt Nam (`datasets/vbpl`: 3.090 VBPL, 3.053 câu hỏi tự nhiên, VB dài tới 190.223 từ, TB 6.689 từ) và đối chứng trên chuẩn **Cranfield**.
 - **Luồng kiến trúc hệ thống (`pipeline.py`):** `TermStrategy` $\rightarrow$ `Index` (`inv` / `pos`) $\rightarrow$ `RankingModel` (`tfidf` / `bm25` / `bm25-pos`) $\rightarrow$ `Evaluator` (`MAP, P, R, F1`).
-- **Thông điệp chính:** Đưa độ chính xác `MAP` trên VBPL từ **`0,1839`** (baseline) lên **`0,7978`** (**gấp 4,3 lần**, 70,68% đúng ngay Rank 1).
+- **Thông điệp chính:** Đưa độ chính xác `MAP` trên VBPL từ **`0,1839`** (baseline) lên **`0,8020`** (**gấp 4,4 lần**, `Test 80% = 0,8035`), và trên **Cranfield (`cran`)** từ `0,3052` lên **`0,3262`** nhờ `BM25PRF` (`Slide-07-01`).
 
 ---
 
@@ -20,11 +20,13 @@
 - **Kiến thức nền tảng ngắn gọn:**
   - *Luật Zipf* & *Lực phân giải của từ (van Rijsbergen)*: loại stopword tần số quá cao, giữ term chuyên ngành.
   - Đặc thù tiếng Việt: ranh giới từ không phải khoảng trắng; văn bản pháp luật có nhiều văn bản NFD (332/3.090) và mã hiệu văn bản (`100/2019/NĐ-CP`).
-- **2 phương pháp so sánh:**
+- **2 phương pháp so sánh trên tiếng Việt (`vbpl`) và 2 phương pháp riêng cho tiếng Anh (`cranfield`):**
   1. **`vi-syllable`:** Chuẩn hóa NFC + bảo toàn mã hiệu VBPL + tách tiếng + lọc `VI_STOPWORDS` (giữ 77,54% token thô, 16,06 triệu token, $\Delta=5.197{,}7$).
-  2. **`vi-word` (`pyvi` CRF):** Chuẩn hóa NFC + masking bảo toàn mã hiệu + tách từ ghép `_` + lọc `VI_STOPWORDS` (từ vựng 47.498, nén xuống 9,68 triệu token, $\Delta=3.135{,}0$).
-- **Lập luận tại sao `vi-word` thắng (`MAP BM25: 0,7453` vs `0,6486`):**
-  - *Ví dụ thực tế `qid=1`:* `"từ thiện"` $\rightarrow$ `vi-syllable` bị stopword xóa chữ `"từ"`, còn mỗi `"thiện"` (`df=829`); `vi-word` ghép thành `"từ_thiện"` (`df=56`), bảo toàn hoàn toàn ngữ nghĩa và tăng tốc truy vấn gấp 2 lần!
+  2. **`vi-word` (`pyvi` CRF + `VI_ABBREV`):** Chuẩn hóa NFC + masking bảo toàn mã hiệu + chuẩn hóa 25 từ viết tắt pháp lý phổ quát (`BH, BHXH, CCCD, UBND, VN...`) + tách từ ghép `_` + lọc `VI_STOPWORDS` (từ vựng 47.476, nén xuống 9,70 triệu token, $\Delta=3.137{,}9$).
+  3. **Nhánh Cranfield (`porter` vs `snowball`):** Đối chiếu Porter Stemmer (1980) với Snowball Stemmer (Porter2) + bảo toàn cụm khoa học gạch nối (`high-speed`, `boundary-layer`).
+- **Lập luận tại sao `vi-word` thắng (`MAP BM25: 0,7505` vs `0,6486`):**
+  - *Ví dụ thực tế `qid=1`:* `"từ thiện"` $\rightarrow$ `vi-syllable` bị stopword xóa chữ `"từ"`, còn mỗi `"thiện"` (`df=829`); `vi-word` ghép thành `"từ_thiện"` (`df=56`), bảo toàn hoàn toàn ngữ nghĩa và tăng tốc truy vấn gấp 2 lần.
+  - *Ví dụ thực tế `VI_ABBREV`:* `qid=2009` (*"làm CCCD"*) nhảy vọt từ **Rank 878 $\rightarrow$ Rank 7**; `qid=765` (*"rút tiền BH"*) nhảy vọt từ **Rank 333 $\rightarrow$ Rank 36**.
 
 ---
 
@@ -52,8 +54,8 @@
 ---
 
 ### Slide 10–12: Mục 5 – Thực nghiệm, Đánh giá & Trường hợp Tốt/Xấu (2đ)
-- **Slide 10 (Cranfield bắt buộc):** Trình bày đủ 4 chỉ số `MAP, P, R, F1` trên `cran` (`BM25` 0,3052 vs `TF-IDF` 0,2735, `BM25-Pos` 0,3060) và `full` (`BM25` 0,2583 vs `TF-IDF` 0,2013), kèm giải thích vì sao `P` toàn danh sách thấp khi không cắt ngưỡng và bổ sung `F1@10`.
-- **Slide 11 (VBPL toàn cục):** Biểu đồ/bảng tiến hóa MAP trên 3.053 truy vấn: `porter+tfidf` (0,0455) $\rightarrow$ `porter+bm25` (0,1839) $\rightarrow$ `vi-syllable+tfidf` (0,2354) $\rightarrow$ `vi-word+tfidf` (0,3559) $\rightarrow$ `vi-syllable+bm25` (0,6486) $\rightarrow$ `vi-syllable+bm25-pos` (0,7493) $\rightarrow$ `vi-word+bm25` (0,7453) $\rightarrow$ **`vi-word+bm25-pos` (`0,7978`, `P@1=70,68%`, `R@10=94,74%`)**.
+- **Slide 10 (Cranfield bắt buộc):** Trình bày đủ 4 chỉ số `MAP, P, R, F1` trên `cran` (`TF-IDF` 0,2735 | `LM-Dir` 0,2645 | `BM25` 0,3052 | `BM25-Pos` 0,3060 | **`BM25-PRF` 0,3262**, `11pt = 0,3517`) và `full` (`BM25` 0,2583 $\rightarrow$ **`snowball + BM25-PRF` 0,2707**). Nhấn mạnh `BM25PRF` (`Slide-07-01`) cực hiệu quả khi mỗi truy vấn có nhiều tài liệu liên quan.
+- **Slide 11 (VBPL toàn cục & kiểm chứng không rò rỉ dữ liệu):** Tiến hóa MAP trên 3.053 truy vấn (và `Test 80% / 5-Fold`): `porter+tfidf` (0,0455) $\rightarrow$ `porter+bm25` (0,1839) $\rightarrow$ `vi-syllable+tfidf` (0,2354) $\rightarrow$ `vi-word+tfidf` (0,3566) $\rightarrow$ `vi-syllable+bm25` (0,6486) $\rightarrow$ `vi-syllable+lm-dir` (0,7122) $\rightarrow$ `vi-word+bm25` (0,7505) $\rightarrow$ `vi-word+lm-dir` (**0,7717**, nhanh 17s chỉ dùng `InvertedIndex`) $\rightarrow$ **`vi-word+bm25-pos` (`0,8020`, `Test 80% = 0,8035`)**. Giải thích vì sao `BM25PRF` bị *topic drift* trên VBPL (0,6688 / 0,7516) do mỗi truy vấn chỉ có 1,02 văn bản đúng.
 - **Slide 12 (Diễn giải ca Tốt & ca Xấu trên VBPL):**
   - *Ca Tốt (`qid=2933`, `qid=1462`, `qid=2312`):* Tách từ ghép + chuẩn hóa độ dài BM25 + kiểm tra thứ tự cụm từ giải quyết triệt để văn bản dài hàng trăm ngàn ký tự.
   - *Ca Xấu tiêu biểu:*

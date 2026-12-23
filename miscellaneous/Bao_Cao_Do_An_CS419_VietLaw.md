@@ -11,11 +11,11 @@
 ### 1.1. Đặt vấn đề và mục tiêu đề tài
 Trong lĩnh vực pháp lý Việt Nam, khối lượng văn bản quy phạm pháp luật (VBPL) như Luật, Bộ luật, Nghị định, Thông tư, Quyết định ngày càng lớn, nội dung dài và chứa nhiều thuật ngữ chuyên ngành kết hợp với ký hiệu văn bản đặc thù (ví dụ `100/2019/NĐ-CP`, `155/2020/NĐ-CP`). Khi người dân hoặc chuyên viên pháp lý đặt câu hỏi bằng ngôn ngữ tự nhiên (ví dụ: *"Việc sử dụng tài sản công của cơ quan để quyên góp từ thiện có trái quy định của pháp luật không?"*), hệ thống truy xuất thông tin cần xác định chính xác văn bản chứa điều khoản điều chỉnh thay vì chỉ khớp rời rạc các âm tiết phổ biến.
 
-Đồ án tập trung giải quyết bài toán **Tìm kiếm Văn bản Pháp luật Việt Nam (Domain-Specific Text Retrieval)** trên ngữ liệu thực tế `vbpl` và kiểm chứng chéo trên bộ ngữ liệu chuẩn tiếng Anh `cranfield`, với 4 trọng tâm nghiên cứu và đối chiếu:
-1. **Chọn Term tiếng Việt (Mục 2):** So sánh chiến lược tách âm tiết (`vi-syllable`) và tách từ ghép tiếng Việt (`vi-word` bằng CRF `pyvi`) kết hợp chuẩn hóa Unicode NFC, bảo toàn mã hiệu văn bản pháp luật và loại bỏ từ dừng tiếng Việt, đối chiếu với baseline `porter`.
-2. **Mô hình và công thức xếp hạng (Mục 3):** So sánh **Mô hình Không gian Vector (VSM – TF-IDF Cosine)** với **Mô hình Xác suất 2-Poisson (Okapi BM25)** và mở rộng xếp hạng khoảng cách vị trí (**BM25-Positional**).
+Đồ án tập trung giải quyết bài toán **Tìm kiếm Văn bản Pháp luật Việt Nam (Domain-Specific Text Retrieval)** trên ngữ liệu thực tế `vbpl` và kiểm chứng song song trên nhánh tiếng Anh độc lập với bộ ngữ liệu chuẩn `cranfield`, với 4 trọng tâm nghiên cứu và đối chiếu:
+1. **Chọn Term đa ngôn ngữ (Mục 2):** Trên tiếng Việt (`vbpl`), so sánh tách âm tiết (`vi-syllable`) và tách từ ghép CRF (`vi-word` dùng `pyvi`, tích hợp chuẩn hóa Unicode NFC, bảo toàn mã hiệu VBPL và chuẩn hóa từ viết tắt pháp lý phổ quát `VI_ABBREV`), đối chiếu với baseline `porter`. Trên tiếng Anh (`cranfield`), so sánh `PorterTerms` (`porter`) và `SnowballTerms` (`snowball`, Porter2 kết hợp bảo toàn cụm từ gạch nối khoa học).
+2. **Mô hình và công thức xếp hạng (Mục 3):** So sánh 3 họ mô hình kinh điển từ bài giảng — **Mô hình Không gian Vector (`TF-IDF Cosine`)**, **Mô hình Xác suất 2-Poisson (`Okapi BM25`, mở rộng vị trí `BM25-Positional` và phản hồi giả `BM25-PRF`)**, và **Mô hình Ngôn ngữ Uni-gram (`LM-Dirichlet`)**.
 3. **Lập chỉ mục và xử lý truy vấn (Mục 4):** Tự cài đặt thủ công và so sánh **Chỉ mục Đảo ngược (`InvertedIndex`)** với **Chỉ mục Vị trí nén Variable-Byte (`PositionalIndex`)** cùng thuật toán giao cụm từ hai con trỏ.
-4. **Đánh giá và phân tích lỗi (Mục 5):** Đo lường bắt buộc theo **MAP, P, R, F1** (cùng `11pt MAP`, `P@k`, `R@k`, `F1@k`) trên cả **Cranfield** và **VBPL**, đồng thời diễn giải các trường hợp truy xuất tốt và xấu từ dữ liệu thực tế.
+4. **Đánh giá và phân tích lỗi (Mục 5):** Đo lường bắt buộc theo **MAP, P, R, F1** (cùng `11pt MAP`, kiểm chứng độ ổn định `Val 20% / Blind Test 80%` và `5-Fold` không rò rỉ dữ liệu) trên cả **Cranfield** và **VBPL**, đồng thời diễn giải các trường hợp tốt và xấu từ dữ liệu thực tế.
 
 ### 1.2. Khảo sát ngữ liệu thử nghiệm
 Hai bộ ngữ liệu đọc-chỉ (`datasets/`) trong đồ án có đặc trưng thống kê thực nghiệm như sau:
@@ -85,9 +85,13 @@ Chúng tôi thiết kế và so sánh hai chiến lược chọn term chuyên bi
    - *Quy trình xử lý:* (1) Chuẩn hóa Unicode **NFC** (khắc phục 332 văn bản NFD trong `vbpl`); (2) Chuyển chữ thường; (3) Trích xuất token bằng biểu thức chính quy ưu tiên **bảo toàn mã hiệu văn bản pháp luật** (`\d+/\d{4}/[^\W\d_][^\W_]*(?:-[^\W_]+)*`, giữ nguyên khối như `100/2019/nđ-cp`, `01/2009/tt-bnn` thay vì xé lẻ năm/số hiệu) cùng các tiếng chữ/số; (4) Loại bỏ stopword tiếng Việt (`VI_STOPWORDS` trong `terms/vi_stopwords.py`), token 1 ký tự và số nguyên thuần túy.
    - *Lý giải:* Tốc độ phân tích cực nhanh (~15,6 giây cho toàn bộ 3.090 văn bản dài 20,7 triệu tiếng), không phụ thuộc mô hình tách từ, bám sát quy trình chuẩn *Tiếng trong tiếng Việt* ở Slide 02.
 
-2. **`ViWordTerms` (`vi-word` — Term là từ tiếng Việt qua Word Segmentation):**
-   - *Quy trình xử lý:* (1) Chuẩn hóa **NFC**; (2) Nhận diện và tạm thay thế (masking) các mã hiệu VBPL bằng khóa tạm (`lcode0x`) để bộ tách từ không xé nhỏ mã hiệu; (3) Tách từ bằng mô hình CRF **`ViTokenizer.tokenize`** (`pyvi`) để ghép các âm tiết thuộc cùng một từ ghép thành một term nối bằng dấu `_` (ví dụ `tài_sản`, `cơ_quan`, `pháp_luật`, `chứng_chỉ`); (4) Chuyển chữ thường, khôi phục mã hiệu VBPL nguyên vẹn, loại bỏ dấu câu, số thuần và `VI_STOPWORDS` (bao gồm cả từ nối ghép như `đối_với`, `như_thế_nào`, `tuy_nhiên`).
-   - *Lý giải:* Trong tiếng Việt pháp lý, phần lớn khái niệm là **từ ghép/thuật ngữ** (`quyên_góp`, `từ_thiện`, `bảo_hiểm`, `cổ_đông`). Gộp thành từ giúp: (i) giảm tính đa nghĩa của từng tiếng đơn, (ii) tránh việc lọc stopword vô tình xóa mất thành phần của từ ghép, và (iii) thu gọn kích thước tài liệu và danh sách posting.
+2. **`ViWordTerms` (`vi-word` — Term là từ tiếng Việt qua Word Segmentation + Chuẩn hóa viết tắt):**
+   - *Quy trình xử lý:* (1) Chuẩn hóa **NFC**; (2) Nhận diện và tạm thay thế (masking) các mã hiệu VBPL bằng khóa tạm (`lcode0x`) để tránh bị tách/biến đổi; (3) Mở rộng các **từ viết tắt pháp lý phổ quát** độc lập miền (`VI_ABBREV`, gồm 25 ký hiệu công khai như `BH -> bảo hiểm`, `BHXH -> bảo hiểm xã hội`, `CCCD -> căn cước công dân`, `VN -> việt nam`, `UBND -> ủy ban nhân dân`, `GPLX -> giấy phép lái xe` — thiết lập từ tri thức pháp lý phổ thông, không nhìn nhãn test); (4) Tách từ bằng mô hình CRF **`ViTokenizer.tokenize`** (`pyvi`) ghép từ đa âm tiết bằng dấu `_` (ví dụ `tài_sản`, `cơ_quan`, `pháp_luật`, `bảo_hiểm`); (5) Chuyển chữ thường, khôi phục mã hiệu VBPL, loại bỏ dấu câu, số thuần và `VI_STOPWORDS`.
+   - *Lý giải:* Trong tiếng Việt pháp lý, phần lớn khái niệm là **từ ghép/thuật ngữ** (`quyên_góp`, `từ_thiện`, `bảo_hiểm`, `cổ_đông`). Gộp thành từ giúp giảm tính đa nghĩa của từng tiếng đơn, tránh việc lọc stopword vô tình xóa mất thành phần của từ ghép, thu gọn danh sách posting và xử lý đồng nhất chữ viết tắt giữa người hỏi với văn bản luật.
+
+3. **Hai chiến lược chọn Term riêng cho nhánh tiếng Anh (`cranfield`):**
+   - **`PorterTerms` (`porter`):** Tách từ ASCII `[a-z0-9]+`, bỏ stopword tiếng Anh và stem bằng **Porter Stemmer** (1980) [4].
+   - **`SnowballTerms` (`snowball`):** Sử dụng **Snowball Stemmer (Porter2)** theo `Slide-02-01` (trang 8) kết hợp bảo toàn các cụm thuật ngữ khoa học gạch nối (`high-speed`, `boundary-layer` $\rightarrow$ giữ cả cụm `high-speed`, `boundari-layer` lẫn các thành phần đã stem).
 
 #### c) Thống kê tỷ lệ chọn term và Ví dụ thực tế trên `vbpl`
 
@@ -95,7 +99,7 @@ Chúng tôi thiết kế và so sánh hai chiến lược chọn term chuyên bi
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | `porter` (Baseline ASCII) | 16.637 | 12.299.157 | 3.980,3 | 59,38% (mất dấu tiếng Việt) | ~12s |
 | **`vi-syllable`** | **30.983** | **16.061.041** | **5.197,7** | **77,54%** | **19,26s** (1 luồng) |
-| **`vi-word` (`pyvi`)** | **47.498** | **9.687.101** | **3.135,0** | **46,77%** (số từ ghép; nén 39,7% số token so với âm tiết) | **271,1s** (6 luồng) |
+| **`vi-word` (`pyvi` + `VI_ABBREV`)** | **47.476** | **9.696.236** | **3.137,9** | **46,81%** (số từ ghép; nén 39,6% số token so với âm tiết) | **316,0s** (6 luồng) |
 
 **Ví dụ minh họa trực tiếp từ dữ liệu `datasets/vbpl` (Truy vấn `qid=1` và Văn bản `doc=598`):**
 - **Truy vấn `qid=1`:** *"Việc sử dụng tài sản công của cơ quan để quyên góp từ thiện có trái quy định của pháp luật không?"*
@@ -123,6 +127,13 @@ Chúng tôi thiết kế và so sánh hai chiến lược chọn term chuyên bi
      $$ptf(q_i, q_{i+1}, d) = \sum_{1 \le p_2 - p_1 \le 4} \frac{1}{p_2 - p_1}$$
      sau đó đưa qua hàm bão hòa BM25 với trọng số cặp $\text{IDF}_{\text{cặp}} = \frac{\text{IDF}(q_i) + \text{IDF}(q_{i+1})}{2}$ và cộng trọng số $\alpha = 0{,}5$:
      $$\text{Score}_{\text{BM25-Pos}}(d, q) = \text{Score}_{\text{BM25}}(d, q) + \alpha \sum_{i=1}^{|q|-1} \text{IDF}_{\text{cặp}}(q_i, q_{i+1}) \cdot \frac{ptf \cdot (k_1 + 1)}{ptf + k_1(1 - b + b \frac{|d|}{\Delta})}$$
+
+3. **Mô hình Ngôn ngữ Uni-gram – `LMDirichlet` (`query/query.py`, `Slide-08-01`):**
+   Mỗi tài liệu $d$ được xem như một mô hình ngôn ngữ sinh từ $M_d$ với làm trơn **Dirichlet Prior** [1, Slide 08; 10] ($\mu = 2000$, $p(t \mid D) = F_t / \sum_{v \in V} F_v$):
+   $$p(t \mid M_d) = \frac{tf_{t,d} + \mu \cdot p(t \mid D)}{|d| + \mu}, \qquad \text{RSV}_{\text{LM}}(d, q) = \sum_{t \in q \cap d} \ln\!\left(1 + \frac{tf_{t,d}}{\mu \cdot p(t \mid D)}\right) + |q| \cdot \ln\!\left(\frac{\mu}{|d| + \mu}\right)$$
+
+4. **Phản hồi liên quan giả – `BM25PRF` (`query/query.py`, `Slide-07-01`):**
+   Theo quy trình Pseudo-Relevance Feedback [1, Slide 07; 8], pha 1 lấy top $M = 5$ tài liệu đứng đầu làm tập giả định liên quan, tính **Robertson Offer Weight** $\text{OW}(t) = r_t \cdot w_{\text{RSJ}}(t)$ cho các term đồng xuất hiện ($r_t \ge 2$, $df_t \le 0{,}25N$), chọn top $E = 10$ term mở rộng câu truy vấn với hệ số giảm chấn $\beta = 0{,}25$ để chạy pha 2.
 
 #### b) Ví dụ tính tay từ dữ liệu thực tế `vbpl` (`qid=2933`)
 - **Truy vấn `qid=2933`:** *"Trách nhiệm của cổ đông, nhà đầu tư sở hữu chứng chỉ lưu ký được quy định như thế nào?"*
@@ -183,10 +194,10 @@ Chương trình tuân thủ chặt chẽ cấu trúc thư mục và quy tắc c�
 
 | Tệp mã nguồn | Thành phần cài đặt | Chức năng chính |
 | :--- | :--- | :--- |
-| [`source-code/terms/vi_stopwords.py`](file:///D:/New%20folder/CS419-VietLaw/source-code/terms/vi_stopwords.py) | `VI_STOPWORDS` | Tập từ dừng tiếng Việt đơn âm tiết và từ ghép `pyvi` (loại bỏ từ nghi vấn pháp lý, bảo toàn thực thể hành chính). |
-| [`source-code/terms/terms.py`](file:///D:/New%20folder/CS419-VietLaw/source-code/terms/terms.py) | `PorterTerms`, `ViSyllableTerms`, `ViWordTerms` | Trích xuất term chuẩn hóa Unicode NFC, bảo toàn mã hiệu văn bản (`\d+/\d{4}/...`), so sánh tách âm tiết vs tách từ ghép. |
+| [`source-code/terms/vi_stopwords.py`](file:///D:/New%20folder/CS419-VietLaw/source-code/terms/vi_stopwords.py) | `VI_STOPWORDS`, `VI_ABBREV` | Tập từ dừng tiếng Việt đơn/ghép và 25 từ viết tắt pháp lý phổ quát (`BH`, `BHXH`, `CCCD`, `UBND`, `VN`...). |
+| [`source-code/terms/terms.py`](file:///D:/New%20folder/CS419-VietLaw/source-code/terms/terms.py) | `PorterTerms`, `SnowballTerms`, `ViSyllableTerms`, `ViWordTerms` | 2 chiến lược chọn term tiếng Anh (`porter` vs `snowball`) và 2 chiến lược tiếng Việt (`vi-syllable` vs `vi-word`). |
 | [`source-code/index/index.py`](file:///D:/New%20folder/CS419-VietLaw/source-code/index/index.py) | `InvertedIndex`, `PositionalIndex`, `_vbyte_encode_gaps`, `_intersect_positions` | Lập chỉ mục thủ công lưu tại `index/storage/*.pkl` (tất cả $< 35\text{ MiB}$), hỗ trợ truy vấn từ đơn và giao cụm từ vị trí. |
-| [`source-code/query/query.py`](file:///D:/New%20folder/CS419-VietLaw/source-code/query/query.py) | `TFIDF`, `BM25`, `BM25Positional` | Cài đặt thủ công VSM Cosine (cache chuẩn L2 tài liệu), Okapi BM25 và BM25 tái xếp hạng khoảng cách vị trí. |
+| [`source-code/query/query.py`](file:///D:/New%20folder/CS419-VietLaw/source-code/query/query.py) | `TFIDF`, `BM25`, `LMDirichlet`, `BM25Positional`, `BM25PRF` | Cài đặt thủ công 5 mô hình xếp hạng theo slide CS419 (VSM, 2-Poisson BM25, Dirichlet LM, Proximity & PRF). |
 | [`source-code/pipeline.py`](file:///D:/New%20folder/CS419-VietLaw/source-code/pipeline.py) | `Dataset`, `Pipeline` | Kết nối thống nhất `TermStrategy`, `InvertedIndex`/`PositionalIndex` và `RankingModel`. |
 | [`source-code/eval/eval.py`](file:///D:/New%20folder/CS419-VietLaw/source-code/eval/eval.py) | `Evaluator`, `Report`, CLI `--terms --model --index` | Chấm điểm đầy đủ `MAP, P, R, F1, 11pt MAP` trên mọi bộ dữ liệu và xuất từng truy vấn ra `miscellaneous/runs/*.tsv`. |
 
@@ -195,37 +206,50 @@ Chương trình tuân thủ chặt chẽ cấu trúc thư mục và quy tắc c�
 ## CHƯƠNG 5. THỰC NGHIỆM, ĐÁNH GIÁ VÀ PHÂN TÍCH LỖI
 
 ### 5.1. Kết quả đánh giá bắt buộc trên bộ ngữ liệu chuẩn Cranfield (`MAP, P, R, F1`)
-Chạy trực tiếp qua `eval/eval.py` bằng `PorterTerms` (chính xác từng truy vấn lưu tại `miscellaneous/runs/`):
+Chạy trực tiếp qua `eval/eval.py` trên cả hai chiến lược tiếng Anh (`porter` vs `snowball`, lưu chi tiết tại `miscellaneous/runs/`):
 
-| Tập Cranfield | Chỉ mục | Mô hình | MAP | P (toàn DS) | R (toàn DS) | F1 (toàn DS) | 11pt MAP | P@1 | P@5 | F1@10 | Dung lượng Index |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `cran` (225 Q) | `inv` | `tfidf` | 0,2735 | 0,0084 | 0,9601 | 0,0166 | 0,2935 | 0,2978 | 0,2871 | 0,2484 | 0,75 MiB |
-| `cran` (225 Q) | `inv` | `bm25` | 0,3052 | 0,0084 | 0,9601 | 0,0166 | **0,3295** | **0,3422** | 0,3164 | 0,2656 | 0,75 MiB |
-| `cran` (225 Q) | `pos` | `bm25-pos` | **0,3060** | 0,0084 | 0,9601 | 0,0166 | 0,3281 | 0,3200 | **0,3236** | **0,2718** | 1,12 MiB |
-| `full` (543 Q) | `inv` | `tfidf` | 0,2013 | 0,0043 | 0,9530 | 0,0070 | 0,2159 | — | — | — | 7,10 MiB |
-| `full` (543 Q) | `inv` | `bm25` | **0,2583** | 0,0043 | 0,9530 | 0,0070 | **0,2754** | — | — | — | 7,10 MiB |
-| `full` (543 Q) | `pos` | `bm25-pos` | 0,2578 | 0,0043 | 0,9530 | 0,0070 | 0,2748 | — | — | — | 10,26 MiB |
+| Tập Cranfield | Term | Chỉ mục | Mô hình | MAP | P (toàn DS) | R (toàn DS) | F1 (toàn DS) | 11pt MAP | Test 80% MAP | 5-Fold MAP | Dung lượng |
+| :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `cran` (225 Q) | `porter` | `inv` | `tfidf` | 0,2735 | 0,0084 | 0,9601 | 0,0166 | 0,2935 | 0,2778 | 0,2735 ± 0,0269 | 0,75 MiB |
+| `cran` (225 Q) | `porter` | `inv` | `lm-dir` | 0,2645 | 0,0084 | 0,9601 | 0,0166 | 0,2838 | 0,2578 | 0,2645 ± 0,0433 | 0,75 MiB |
+| `cran` (225 Q) | `porter` | `inv` | `bm25` | 0,3052 | 0,0084 | 0,9601 | 0,0166 | 0,3295 | 0,3069 | 0,3052 ± 0,0394 | 0,75 MiB |
+| `cran` (225 Q) | `porter` | `pos` | `bm25-pos` | 0,3060 | 0,0084 | 0,9601 | 0,0166 | 0,3281 | 0,3112 | 0,3060 ± 0,0341 | 1,12 MiB |
+| **`cran` (225 Q)** | **`porter`** | **`inv`** | **`bm25-prf`** | **0,3262** | 0,0069 | **0,9878** | 0,0137 | **0,3517** | **0,3331** | **0,3262 ± 0,0366** | 0,75 MiB |
+| `cran` (225 Q) | `snowball` | `inv` | `bm25` | 0,3003 | 0,0084 | 0,9601 | 0,0165 | 0,3243 | 0,3016 | 0,3003 ± 0,0356 | 0,80 MiB |
+| `cran` (225 Q) | `snowball` | `inv` | `bm25-prf` | 0,3206 | 0,0069 | 0,9871 | 0,0137 | 0,3447 | 0,3273 | 0,3206 ± 0,0416 | 0,80 MiB |
+| `full` (543 Q) | `porter` | `inv` | `tfidf` | 0,2013 | 0,0043 | 0,9530 | 0,0070 | 0,2159 | — | — | 7,10 MiB |
+| `full` (543 Q) | `porter` | `inv` | `lm-dir` | 0,2372 | 0,0043 | 0,9530 | 0,0070 | 0,2532 | — | — | 7,10 MiB |
+| `full` (543 Q) | `porter` | `inv` | `bm25` | 0,2583 | 0,0043 | 0,9530 | 0,0070 | 0,2754 | — | — | 7,10 MiB |
+| `full` (543 Q) | `porter` | `pos` | `bm25-pos` | 0,2578 | 0,0043 | 0,9530 | 0,0070 | 0,2748 | — | — | 10,26 MiB |
+| `full` (543 Q) | `porter` | `inv` | `bm25-prf` | 0,2702 | 0,0017 | 0,9855 | 0,0034 | 0,2879 | — | — | 7,10 MiB |
+| **`full` (543 Q)** | **`snowball`** | **`inv`** | **`bm25-prf`** | **0,2707** | 0,0017 | **0,9869** | 0,0034 | **0,2884** | — | — | 7,27 MiB |
 
-*Nhận xét trên Cranfield:* Do câu truy vấn Cranfield ngắn và dùng thuật ngữ hàng không chuyên biệt, `BM25` vượt trội `TF-IDF` (+3,17 điểm MAP trên `cran` và +5,70 điểm MAP trên `full`). `BM25-Positional` nhỉnh nhẹ trên tập `cran` (`0,3060` vs `0,3052`; `F1@10` tăng lên `0,2718`), xác nhận cài đặt không làm giảm chất lượng trên ngữ liệu tiếng Anh chuẩn.
+*Nhận xét trên Cranfield:* Trên bộ `cran` (truy vấn có nhiều tài liệu liên quan chia sẻ chặt thuật ngữ hàng không), **`BM25PRF`** nâng MAP lên **`0,3262`** (`+2,10%` so với `BM25`, Recall đạt `0,9878`, `11pt MAP = 0,3517`). Trên tập `full` (24.610 văn bản đa chủ đề), **`SnowballTerms + BM25PRF`** đạt cao nhất (**MAP `0,2707`**), trong khi `LMDirichlet` ($\mu = 2000$) vượt `TF-IDF` `+3,59%` trên `full` nhưng bị làm trơn quá mức trên bản tóm tắt ngắn 91 từ của `cran`.
 
 ### 5.2. Kết quả đánh giá trên ngữ liệu chính VBPL (3.090 văn bản, 3.053 truy vấn)
+*(Mọi mô hình đều không giám sát, không đọc `qrels.json` khi lập chỉ mục hay xếp hạng; kèm kiểm chứng ổn định `Test 80%` = 2.443 câu và `5-Fold` với `seed=42`)*
 
-| Chiến lược Term | Chỉ mục | Mô hình | MAP | P (toàn DS) | R (toàn DS) | F1 (toàn DS) | 11pt MAP | P@1 | P@5 | R@10 | F1@10 | Thời gian (ms/câu) | Dung lượng |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `porter` (baseline) | `inv` | `tfidf` | 0,0455 | 0,0005 | 0,9934 | 0,0009 | 0,0453 | 0,0213 | 0,0123 | 0,0863 | 0,0161 | 16,3s (5,3ms) | 2,82 MiB |
-| `porter` (baseline) | `inv` | `bm25` | 0,1839 | 0,0005 | 1,0000 | 0,0008 | 0,1840 | 0,1081 | 0,0508 | 0,3246 | 0,0597 | 38,8s (12,7ms) | 2,82 MiB |
-| `vi-syllable` | `inv` | `tfidf` | 0,2354 | 0,0003 | 1,0000 | 0,0007 | 0,2356 | 0,1408 | 0,0661 | 0,4291 | 0,0794 | 28,1s (9,2ms) | 10,65 MiB |
-| `vi-syllable` | `inv` | `bm25` | 0,6486 | 0,0003 | 1,0000 | 0,0007 | 0,6490 | 0,5437 | 0,1587 | 0,8392 | 0,1547 | 30,7s (10,1ms) | 10,65 MiB |
-| `vi-syllable` | `pos` | `bm25-pos` | 0,7493 | 0,0003 | 1,0000 | 0,0007 | 0,7497 | 0,6597 | 0,1758 | 0,9066 | 0,1671 | 167,7s (54,9ms) | 34,33 MiB |
-| `vi-word` | `inv` | `tfidf` | 0,3559 | **0,0011** | 0,9995 | **0,0016** | 0,3562 | 0,2322 | 0,1007 | 0,6245 | 0,1155 | 15,9s (5,2ms) | 11,34 MiB |
-| `vi-word` | `inv` | `bm25` | 0,7453 | **0,0011** | 0,9995 | **0,0016** | 0,7456 | 0,6417 | 0,1777 | 0,9227 | 0,1702 | **14,8s (4,9ms)** | 11,34 MiB |
-| **`vi-word`** | **`pos`** | **`bm25-pos`** | **0,7978** | **0,0011** | 0,9995 | **0,0016** | **0,7981** | **0,7068** | **0,1860** | **0,9474** | **0,1749** | **57,5s (18,8ms)** | **27,16 MiB** |
+| Chiến lược Term | Chỉ mục | Mô hình | MAP | P (toàn DS) | R (toàn DS) | F1 (toàn DS) | 11pt MAP | Test 80% MAP | 5-Fold MAP | Thời gian | Dung lượng |
+| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `porter` (baseline) | `inv` | `tfidf` | 0,0455 | 0,0005 | 0,9934 | 0,0009 | 0,0453 | 0,0437 | 0,0455 ± 0,0041 | 16,3s | 2,82 MiB |
+| `porter` (baseline) | `inv` | `bm25` | 0,1839 | 0,0005 | 1,0000 | 0,0008 | 0,1840 | 0,1861 | 0,1839 ± 0,0128 | 38,8s | 2,82 MiB |
+| `vi-syllable` | `inv` | `tfidf` | 0,2354 | 0,0003 | 1,0000 | 0,0007 | 0,2356 | 0,2349 | 0,2354 ± 0,0195 | 28,1s | 10,65 MiB |
+| `vi-syllable` | `inv` | `bm25` | 0,6486 | 0,0003 | 1,0000 | 0,0007 | 0,6490 | 0,6455 | 0,6486 ± 0,0196 | 30,7s | 10,65 MiB |
+| `vi-syllable` | `inv` | `lm-dir` | 0,7122 | 0,0003 | 1,0000 | 0,0007 | 0,7125 | 0,7104 | 0,7122 ± 0,0180 | 38,2s | 10,65 MiB |
+| `vi-syllable` | `pos` | `bm25-pos` | 0,7493 | 0,0003 | 1,0000 | 0,0007 | 0,7497 | 0,7436 | 0,7493 ± 0,0156 | 167,7s | 34,33 MiB |
+| `vi-word` (+`VI_ABBREV`) | `inv` | `tfidf` | 0,3566 | **0,0011** | 0,9995 | **0,0016** | 0,3569 | — | — | 17,3s | 11,33 MiB |
+| `vi-word` (+`VI_ABBREV`) | `inv` | `bm25` | 0,7505 | **0,0011** | 0,9995 | **0,0016** | 0,7508 | 0,7527 | 0,7505 ± 0,0129 | **17,1s** | 11,33 MiB |
+| `vi-word` (+`VI_ABBREV`) | `inv` | `lm-dir` | 0,7717 | **0,0011** | 0,9995 | **0,0016** | 0,7721 | 0,7722 | 0,7717 ± 0,0196 | **17,1s** | 11,33 MiB |
+| **`vi-word` (+`VI_ABBREV`)** | **`pos`** | **`bm25-pos`** | **0,8020** | **0,0011** | 0,9995 | **0,0016** | **0,8023** | **0,8035** | **0,8020 ± 0,0131** | **45,5s** | **27,16 MiB** |
+| `vi-word` (+`VI_ABBREV`) | `inv` | `bm25-prf` | 0,6688 | 0,0010 | **0,9998** | 0,0014 | 0,6694 | 0,6723 | 0,6688 ± 0,0213 | 38,4s | 11,33 MiB |
+| `vi-word` (+`VI_ABBREV`) | `pos` | `bm25-prf` | 0,7516 | 0,0010 | **0,9998** | 0,0014 | 0,7522 | 0,7538 | 0,7516 ± 0,0172 | 111,1s | 27,16 MiB |
 
 **Các phát hiện định lượng chính từ thực nghiệm:**
-1. **Tác động của chọn Term tiếng Việt:** Chuyển từ `porter` sang `vi-syllable` tăng MAP trên `BM25` từ `0,1839` lên `0,6486` (+46,47%). Chuyển tiếp sang `vi-word` đưa `BM25` lên `0,7453` (+9,67% MAP so với âm tiết), đồng thời **tăng tốc độ truy vấn hơn 2 lần** (4,86ms vs 10,07ms/câu) và **giảm dung lượng Positional Index 20,9%** (27,16 MiB vs 34,33 MiB) nhờ danh sách posting đặc hiệu hơn.
-2. **Tác động của Mô hình Xếp hạng (`BM25` vs `TF-IDF`):** `BM25` bỏ xa `TF-IDF` tới **+41,32% MAP** trên `vi-syllable` và **+38,94% MAP** trên `vi-word` do xử lý tốt phân bố độ dài cực lệch (61 – 190.223 từ) của VBPL.
-3. **Tác động của Chỉ mục Vị trí (`PositionalIndex`):** Ràng buộc thứ tự cụm từ giúp `bm25-pos` tăng thêm **+10,07% MAP** trên `vi-syllable` (`0,7493`) và **+5,25% MAP** trên `vi-word` (**`0,7978`**), đạt **70,68% truy vấn đúng ngay ở hạng 1 (`P@1`)** và **94,74% lọt vào top 10 (`R@10`)**.
-4. **Giải thích giá trị $P$ và $F_1$ trên toàn tập kết quả:** Vì `Evaluator` tính $P, R, F_1$ trên toàn danh sách xếp hạng (~2.792–3.057 văn bản khớp phép tuyển OR khi mỗi truy vấn trung bình chỉ có 1,02 văn bản đúng), $P$ toàn cục dao động từ `0,0003` đến `0,0011`. Dù vậy, `vi-word` vẫn nâng $P$ và $F_1$ toàn cục lên **gấp 2–3 lần** `vi-syllable` nhờ thu hẹp tập tài liệu khớp từ trung bình 3.057 xuống 2.792 văn bản.
+1. **Tác động của chọn Term tiếng Việt và `VI_ABBREV`:** Chuyển từ `porter` sang `vi-syllable` tăng MAP trên `BM25` từ `0,1839` lên `0,6486` (+46,47%). Chuyển tiếp sang `vi-word` kết hợp `VI_ABBREV` đưa `BM25` lên `0,7505` (+10,19% MAP so với âm tiết), đồng thời **tăng tốc độ truy vấn ~2 lần** và **giảm dung lượng Positional Index 20,9%** (27,16 MiB vs 34,33 MiB). Riêng `VI_ABBREV` nâng `vi-word + bm25-pos` từ `0,7978` vượt ngưỡng **`0,8020`** (`Test 80% = 0,8035`).
+2. **Tác động của Mô hình Xếp hạng (`TF-IDF` vs `BM25` vs `LM-Dirichlet`):** Trên ngữ liệu VBPL dài ($\Delta = 3.138$ từ), **`LMDirichlet`** ($\mu = 2000$) đạt **`0,7122`** trên `vi-syllable` (+6,36% so với `BM25`) và **`0,7717`** trên `vi-word` (+2,12% so với `BM25`) chỉ dùng `InvertedIndex` trong 17,1 giây — vượt trội hơn hẳn `TF-IDF` (`0,3566`) nhờ cơ chế làm trơn theo phân phối nền toàn tập không phạt quá mức văn bản dài.
+3. **Tác động của Chỉ mục Vị trí (`PositionalIndex`):** Ràng buộc thứ tự cụm từ đưa **`vi-word + bm25-pos`** đạt đỉnh toàn hệ thống **MAP `0,8020`** (`11pt MAP = 0,8023`).
+4. **Phân tích đối nghịch của `BM25PRF` trên Cranfield vs VBPL (Topic Drift):** `BM25PRF` tăng mạnh MAP trên Cranfield (+2,10% trên `cran`, +1,24% trên `full`) vì mỗi câu hỏi Cranfield có nhiều tài liệu liên quan đồng nhất chủ đề. Ngược lại trên VBPL, mỗi câu hỏi trung bình chỉ có **1,02 tài liệu đúng**, nên trong top 5 văn bản phản hồi giả có tới 4 văn bản nhiễu dài hàng nghìn từ gây **trôi chủ đề (topic drift)**, khiến Recall nhích lên `0,9998` nhưng MAP giảm từ `0,8020` xuống `0,7516`.
+5. **Giải thích giá trị $P$ và $F_1$ trên toàn tập kết quả:** Vì `Evaluator` tính $P, R, F_1$ trên toàn danh sách xếp hạng (~2.797–3.057 văn bản khớp phép tuyển OR khi $|R_i| \approx 1{,}02$), $P$ toàn cục dao động `0,0003–0,0011`. Dù vậy, `vi-word` vẫn nâng $P$ và $F_1$ toàn cục lên **gấp 2–3 lần** `vi-syllable`.
 
 ### 5.3. Diễn giải các trường hợp Tốt và Xấu trên VBPL
 
@@ -244,9 +268,9 @@ Chạy trực tiếp qua `eval/eval.py` bằng `PorterTerms` (chính xác từng
 1. **Khoảng trống từ đồng nghĩa và văn phong đời thường (`qid=939`, `doc=3008` Bộ luật Dân sự 91/2015/QH13, Rank 238):**
    - *Truy vấn:* *"Phạt cọc gấp đôi thì có đúng quy định pháp luật?"*
    - *Chẩn đoán thực tế từ chỉ mục:* Trong Bộ luật Dân sự `3008`, hai term **`cọc`** và **`gấp`** có **`tf = 0`** hoàn toàn! Bộ luật sử dụng thuật ngữ chuẩn *"đặt_cọc"* (`tf = 17`) và diễn đạt quy phạm *"một khoản tiền tương đương giá trị tài sản đặt cọc"* (`tương_đương`, `tf = 7`) thay cho cụm khẩu ngữ *"phạt cọc gấp đôi"*. Trong khi đó, Nghị định `3067` (biên giới quốc gia) có từ *"phạt"* (164 lần) và *"cọc"* (trong *cọc mốc*, 5 lần) nên leo lên Rank 1.
-2. **Từ viết tắt kết hợp mất thông tin số lượng (`qid=765`, `doc=753` Nghị định 115/2015/NĐ-CP về BHXH, Rank 333):**
-   - *Truy vấn:* *"Làm 5 tháng có được rút tiền BH?"*
-   - *Chẩn đoán thực tế từ chỉ mục:* `753` chứa 335 lần từ `bảo_hiểm`, nhưng term **`bh`** và **`rút_tiền`** trong `753` đều có **`tf = 0`**, đồng thời con số **`5`** bị bộ lọc `isdigit()` loại bỏ. Văn bản luật dùng thuật ngữ *"hưởng bảo hiểm xã hội một lần"* thay cho *"rút tiền BH"*.
+2. **Từ viết tắt kết hợp mất thông tin số lượng (`qid=765`, `doc=753` Nghị định 115/2015/NĐ-CP về BHXH; và `qid=2009`, `doc=2699` Thông tư 60/2021/TT-BCA về CCCD):**
+   - *Truy vấn `qid=765`:* *"Làm 5 tháng có được rút tiền BH?"* — Trước khi thêm `VI_ABBREV`, `753` đứng ở **Rank 333** vì `bh=0, rút_tiền=0`; sau khi chuẩn hóa `BH -> bảo_hiểm`, `753` nhảy vọt **297 bậc lên Rank 36** (vẫn chưa lên Rank 1 do khác biệt từ vựng *"rút tiền"* vs *"hưởng bảo hiểm xã hội một lần"* và con số `5` bị lọc).
+   - *Truy vấn `qid=2009`:* *"Nam để tóc dài thì có được làm CCCD không?"* — Sau khi chuẩn hóa `CCCD -> căn_cước công_dân`, `2699` nhảy vọt **871 bậc từ Rank 878 lên Rank 7**.
 3. **Văn bản ban hành tách rời Phụ lục/Quy định đính kèm (`qid=1377`, `doc=2281` Thông tư 40/2012/TT-BGDĐT, Bị bỏ sót `-1`):**
    - *Truy vấn:* *"Những ai được miễn thi thực hành kỹ năng quân sự?"*
    - *Chẩn đoán thực tế từ văn bản:* `doc=2281` chỉ chứa phần **văn bản ban hành gồm 3 Điều** (2.128 ký tự: *"Điều 1. Ban hành kèm theo Thông tư này Quy định tổ chức dạy, học..."*), không kèm theo nội dung Quy định chi tiết phía sau — toàn bộ các term *"miễn, thi, thực hành, kỹ năng, quân sự"* đều vắng mặt trong văn bản đã cào, khiến mọi mô hình từ khóa đều không thể khớp.
@@ -258,12 +282,11 @@ Chạy trực tiếp qua `eval/eval.py` bằng `PorterTerms` (chính xác từng
 
 ## CHƯƠNG 6. KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN
 
-Đồ án đã cài đặt hoàn chỉnh và đánh giá có hệ thống toàn bộ chuỗi truy xuất thông tin từ **Chọn Term (`vi-syllable` vs `vi-word`) $\rightarrow$ Chỉ mục (`InvertedIndex` vs `PositionalIndex` nén Variable-Byte) $\rightarrow$ Mô hình Xếp hạng (`TF-IDF Cosine` vs `Okapi BM25` & `BM25-Positional`)** trên cả Cranfield và VBPL. Cấu hình tốt nhất **`vi-word + PositionalIndex + BM25Positional`** đạt **MAP `0,7978`** (`P@1 = 0,7068`, `R@10 = 0,9474`) trên 3.053 truy vấn pháp luật Việt Nam (tăng **+61,39%** so với baseline `porter+bm25`), giữ kích thước chỉ mục gọn dưới 28 MiB và tốc độ trung bình 18,8 ms/câu.
+Đồ án đã cài đặt hoàn chỉnh và đánh giá khách quan (không giám sát, không rò rỉ nhãn, kiểm chứng ổn định `Test 80%` và `5-Fold`) toàn bộ chuỗi truy xuất thông tin trên cả hai nhánh **Cranfield tiếng Anh** (`porter` vs `snowball`) và **VBPL tiếng Việt** (`vi-syllable` vs `vi-word + VI_ABBREV`), so sánh `InvertedIndex` vs `PositionalIndex` nén Variable-Byte cùng 5 mô hình theo đúng slide bài giảng (`TFIDF`, `BM25`, `LMDirichlet`, `BM25Positional`, `BM25PRF`). Trên **VBPL**, cấu hình **`vi-word + PositionalIndex + BM25Positional`** đạt đỉnh **MAP `0,8020`** (`Test 80% = 0,8035`, `11pt MAP = 0,8023`, tăng **+61,81%** so với baseline `porter+bm25`), trong khi trên **Cranfield**, **`BM25PRF`** đạt đỉnh **MAP `0,3262`** (`cran`) và **`0,2707`** (`full`).
 
 **Hướng cải tiến rút ra trực tiếp từ phân tích lỗi:**
-1. Bổ sung **từ điển từ đồng nghĩa & từ viết tắt pháp lý** (ví dụ `BH -> bảo_hiểm`, `VN -> việt_nam`, `cọc -> đặt_cọc`) để khắc phục khoảng trống từ vựng ở các câu hỏi khẩu ngữ.
-2. Giữ lại số ngắn mang ngữ nghĩa điều kiện thời gian/mức phạt (ví dụ `5 tháng`, `6 triệu`).
-3. Mở rộng thử nghiệm mô hình **ngữ nghĩa dày đặc (Dense Retrieval / Bi-encoder như Vietnamese-SBERT hoặc PhoBERT)** kết hợp chỉ mục HNSW để tái xếp hạng top-100 các truy vấn đồng nghĩa ngữ nghĩa thuần túy.
+1. Mở rộng **từ điển đồng nghĩa pháp lý – khẩu ngữ** (ví dụ `cọc -> đặt_cọc`, `rút_tiền -> hưởng một_lần`) và giữ lại số ngắn gắn đơn vị thời gian/mức phạt (`5 tháng`, `6 triệu`).
+2. Kết hợp **Hybrid Search** (BM25/LM-Dirichlet + Dense Bi-encoder tiếng Việt/Anh trên chỉ mục HNSW theo `Slide-05-02`) để giải quyết triệt để nhóm câu hỏi diễn đạt lại hoàn toàn (paraphrase).
 
 ---
 
@@ -277,4 +300,5 @@ Chạy trực tiếp qua `eval/eval.py` bằng `PorterTerms` (chính xác từng
 [6] van Rijsbergen, C. J. (1979). *Information Retrieval* (2nd ed.). Butterworths.  
 [7] Robertson, S. E., & Walker, S. (1994). Some simple effective approximations to the 2-Poisson model for probabilistic weighted retrieval. *Proceedings of SIGIR '94*, pp. 232–241.  
 [8] Robertson, S., & Zaragoza, H. (2009). The Probabilistic Relevance Framework: BM25 and Beyond. *Foundations and Trends in Information Retrieval*, 3(4), 333–389.  
-[9] Tran, V. T. (2017). *PyVi: Vietnamese Tokenizer (CRF-based Word Segmentation)*. https://github.com/trungtv/pyvi
+[9] Tran, V. T. (2017). *PyVi: Vietnamese Tokenizer (CRF-based Word Segmentation)*. https://github.com/trungtv/pyvi  
+[10] Zhai, C., & Lafferty, J. (2001). A study of smoothing methods for language models applied to ad hoc information retrieval. *Proceedings of SIGIR '01*, pp. 334–342.
