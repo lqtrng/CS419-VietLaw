@@ -1,7 +1,36 @@
-# Lirary for indexing strategy
-# Store indexing result somewhere
+# Library for indexing strategies
+# Built indexes are stored in index/storage/ as <name>.pkl.
 import os
 import pickle
+
+
+def _vbyte_encode_gaps(positions: list[int]) -> bytes:
+    """Variable-Byte encode sorted non-negative positions as delta gaps."""
+    out = bytearray()
+    prev = 0
+    for p in positions:
+        gap = p - prev
+        prev = p
+        while gap >= 0x80:
+            out.append(gap & 0x7F)
+            gap >>= 7
+        out.append(gap | 0x80)
+    return bytes(out)
+
+
+def _vbyte_decode_gaps(data: bytes) -> list[int]:
+    """Decode Variable-Byte gap-encoded bytes back to sorted positions."""
+    out = []
+    prev = val = shift = 0
+    for b in data:
+        if b & 0x80:
+            prev += val | ((b & 0x7F) << shift)
+            out.append(prev)
+            val = shift = 0
+        else:
+            val |= b << shift
+            shift += 7
+    return out
 
 
 class InvertedIndex:
@@ -11,6 +40,7 @@ class InvertedIndex:
     Built indexes are stored in index/storage/ as <name>.pkl.
     """
 
+    name = "inv"
     STORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "storage")
 
     def __init__(self, postings: dict, doc_len: dict):
@@ -41,11 +71,20 @@ class InvertedIndex:
     def doc_len(self, docid) -> int:
         return self._doc_len[docid]
 
+    @property
+    def vocab_size(self) -> int:
+        return len(self._postings)
+
+    @property
+    def total_tokens(self) -> int:
+        return sum(self._doc_len.values())
+
     @classmethod
     def path(cls, name):
         return os.path.join(cls.STORE, f"{name}.pkl")
 
     def save(self, name):
+        os.makedirs(self.STORE, exist_ok=True)
         with open(self.path(name), "wb") as f:
             pickle.dump((self._postings, self._doc_len), f, protocol=pickle.HIGHEST_PROTOCOL)
 
@@ -62,3 +101,109 @@ class InvertedIndex:
         index = cls.build(docs(), terms)
         index.save(name)
         return index
+
+
+class PositionalIndex(InvertedIndex):
+    """Positional inverted index built by hand: term -> [(docid, tf, vbyte_gap_positions), ...].
+
+    Positions are gap-encoded with Variable-Byte compression to stay compact on long legal corpora.
+    Exposes the same (docid, tf) postings interface as InvertedIndex, plus O(log df) binary-search
+    position lookup and exact/proximity phrase intersection.
+    """
+
+    name = "pos"
+
+    def __init__(self, postings: dict, doc_len: dict):
+        super().__init__(postings, doc_len)
+        self._doc_order = {docid: i for i, docid in enumerate(doc_len)}
+
+    @classmethod
+    def build(cls, docs, terms):
+        postings, doc_len = {}, {}
+        for docid, text in docs:
+            tokens = terms(text)
+            pos_map = {}
+            for pos, t in enumerate(tokens):
+                pos_map.setdefault(t, []).append(pos)
+            doc_len[docid] = len(tokens)
+            for t, positions in pos_map.items():
+                postings.setdefault(t, []).append((docid, len(positions), _vbyte_encode_gaps(positions)))
+        return cls(postings, doc_len)
+
+    def postings(self, term) -> list[tuple[str, int]]:
+        return [(d, tf) for d, tf, _ in self._postings.get(term, ())]
+
+    def positions(self, term) -> list[tuple[str, list[int]]]:
+        return [(d, _vbyte_decode_gaps(raw)) for d, _, raw in self._postings.get(term, ())]
+
+    def doc_positions(self, term: str, docid: str) -> list[int]:
+        """Binary search corpus-ordered postings for docid and VByte-decode its position list."""
+        plist = self._postings.get(term)
+        target = self._doc_order.get(docid)
+        if not plist or target is None:
+            return []
+        lo, hi = 0, len(plist) - 1
+        order = self._doc_order
+        while lo <= hi:
+            mid = (lo + hi) >> 1
+            m_ord = order[plist[mid][0]]
+            if m_ord == target:
+                return _vbyte_decode_gaps(plist[mid][2])
+            if m_ord < target:
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        return []
+
+    def phrase_search(self, query_terms: list[str], max_gap: int = 1) -> list[tuple[str, int]]:
+        """Two-pointer positional intersection for ordered phrase / proximity queries.
+        Returns [(docid, occurrence_count)] sorted by descending match count.
+        max_gap=1 matches exact consecutive phrases; max_gap=k allows up to k-1 intervening terms."""
+        if not query_terms:
+            return []
+        first = self._postings.get(query_terms[0])
+        if not first:
+            return []
+        # Current matches: list of (doc_order, docid, ending_positions)
+        order = self._doc_order
+        matches = [(order[d], d, _vbyte_decode_gaps(raw)) for d, _, raw in first]
+        for term in query_terms[1:]:
+            plist = self._postings.get(term)
+            if not plist or not matches:
+                return []
+            nxt = []
+            i = j = 0
+            n_m, n_p = len(matches), len(plist)
+            while i < n_m and j < n_p:
+                ord_m, docid, pos_a = matches[i]
+                ord_p = order[plist[j][0]]
+                if ord_m == ord_p:
+                    pos_b = _vbyte_decode_gaps(plist[j][2])
+                    end_pos = _intersect_positions(pos_a, pos_b, max_gap)
+                    if end_pos:
+                        nxt.append((ord_m, docid, end_pos))
+                    i += 1
+                    j += 1
+                elif ord_m < ord_p:
+                    i += 1
+                else:
+                    j += 1
+            matches = nxt
+        return sorted(((d, len(pos)) for _, d, pos in matches), key=lambda x: -x[1])
+
+
+def _intersect_positions(pos_a: list[int], pos_b: list[int], max_gap: int) -> list[int]:
+    """Two-pointer merge finding all p2 in pos_b with 1 <= p2 - p1 <= max_gap for some p1 in pos_a."""
+    out = []
+    i = j = 0
+    na, nb = len(pos_a), len(pos_b)
+    while i < na and j < nb:
+        diff = pos_b[j] - pos_a[i]
+        if 1 <= diff <= max_gap:
+            out.append(pos_b[j])
+            j += 1
+        elif diff < 1:
+            j += 1
+        else:
+            i += 1
+    return out

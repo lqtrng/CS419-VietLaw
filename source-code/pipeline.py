@@ -65,23 +65,30 @@ class Dataset:
 
 
 class Pipeline:
-    """Wires a TermStrategy, an InvertedIndex and a RankingModel over a Dataset; InvertedIndex stores the index.
+    """Wires a TermStrategy, an Index class (InvertedIndex or PositionalIndex), and a RankingModel
+    over a Dataset; the index class stores its built file in index/storage/.
     encode_query turns a query text into the form the model reads; by default the TermStrategy's terms."""
 
-    def __init__(self, dataset, terms, model, encode_query=None):
+    def __init__(self, dataset, terms, model, encode_query=None, index_cls=InvertedIndex):
         self.dataset, self.terms, self.model = dataset, terms, model
         self.encode_query = encode_query or terms
+        self.index_cls = index_cls
         self._index = None
 
     @property
+    def _index_suffix(self):
+        return "" if self.index_cls is InvertedIndex else f"-{self.index_cls.name}"
+
+    @property
     def name(self):
-        return f"{self.dataset.name}-{self.terms.name}-{self.model.name}"
+        return f"{self.dataset.name}-{self.terms.name}{self._index_suffix}-{self.model.name}"
 
     @property
     def index(self) -> InvertedIndex:
         if self._index is None:
-            self._index = InvertedIndex.load_or_build(f"{self.dataset.name}-{self.terms.name}",
-                                                      self.dataset.docs, self.terms)
+            self._index = self.index_cls.load_or_build(
+                f"{self.dataset.name}-{self.terms.name}{self._index_suffix}",
+                self.dataset.docs, self.terms)
         return self._index
 
     def search(self, text) -> list[tuple[str, float]]:

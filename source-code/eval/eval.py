@@ -5,9 +5,10 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # source-code/, for the imports below
+from index.index import InvertedIndex, PositionalIndex  # noqa: E402
 from pipeline import Dataset, Pipeline  # noqa: E402
-from query.query import BM25  # noqa: E402
-from terms.terms import PorterTerms  # noqa: E402
+from query.query import BM25, BM25Positional, TFIDF  # noqa: E402
+from terms.terms import PorterTerms, ViSyllableTerms, ViWordTerms  # noqa: E402
 
 
 class Report:
@@ -84,22 +85,27 @@ class Evaluator:
 
 
 def main():
-    """Usage (from source-code/):  python eval/eval.py DATASET [--collection NAME] [--terms porter] [--model bm25]"""
-    terms = {c.name: c for c in (PorterTerms,)}
-    models = {c.name: c for c in (BM25,)}
+    """Usage (from source-code/):
+    python eval/eval.py DATASET [--collection NAME] [--terms porter|vi-syllable|vi-word]
+                                [--model tfidf|bm25|bm25-pos] [--index inv|pos]"""
+    terms = {c.name: c for c in (PorterTerms, ViSyllableTerms, ViWordTerms)}
+    models = {c.name: c for c in (TFIDF, BM25, BM25Positional)}
+    indexes = {c.name: c for c in (InvertedIndex, PositionalIndex)}
     ap = argparse.ArgumentParser()
     ap.add_argument("dataset")
     ap.add_argument("--collection")
     ap.add_argument("--terms", default="porter", choices=terms)
     ap.add_argument("--model", default="bm25", choices=models)
+    ap.add_argument("--index", default=None, choices=indexes)
     a = ap.parse_args()
 
+    idx_name = a.index or ("pos" if a.model == "bm25-pos" else "inv")
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     miscellaneous = os.path.join(repo, "miscellaneous")
     dataset = Dataset(os.path.join(repo, "datasets", a.dataset))
     if a.collection:
         dataset = dataset.subset(a.collection)
-    pipeline = Pipeline(dataset, terms[a.terms](), models[a.model]())
+    pipeline = Pipeline(dataset, terms[a.terms](), models[a.model](), index_cls=indexes[idx_name])
 
     report = Evaluator(dataset.qrels()).evaluate(pipeline)
     print(report)
