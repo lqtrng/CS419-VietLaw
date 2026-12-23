@@ -3,7 +3,7 @@ import re
 import unicodedata
 from abc import ABC, abstractmethod
 
-from terms.vi_stopwords import VI_STOPWORDS
+from terms.vi_stopwords import VI_ABBREV, VI_STOPWORDS
 
 
 # Matches Vietnamese legal document codes such as 100/2019/nđ-cp, 01/2009/tt-bnn
@@ -50,6 +50,40 @@ class PorterTerms(TermStrategy):
                 if w not in self._STOP and len(w) > 1 and not w.isdigit()]
 
 
+class SnowballTerms(TermStrategy):
+    """English Snowball (Porter2) stemmer (Slide-02-01) with hyphenated scientific compound support:
+    extracts hyphenated compounds (e.g. 'high-speed', 'boundary-layer') alongside their stemmed
+    parts, removes English stopwords, 1-letter tokens, and pure numbers."""
+
+    name = "snowball"
+    _STOP = PorterTerms._STOP
+    _TOKEN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+    def __init__(self):
+        from nltk.stem.snowball import SnowballStemmer
+        self._stemmer = SnowballStemmer("english")
+        self._cache = {}
+
+    def _stem(self, word):
+        s = self._cache.get(word)
+        if s is None:
+            s = self._cache[word] = self._stemmer.stem(word)
+        return s
+
+    def __call__(self, text: str) -> list[str]:
+        out = []
+        for tok in self._TOKEN.findall(text.lower()):
+            if "-" in tok:
+                parts = [self._stem(p) for p in tok.split("-")
+                         if p not in self._STOP and len(p) > 1 and not p.isdigit()]
+                if len(parts) >= 2:
+                    out.append("-".join(parts))
+                out.extend(parts)
+            elif tok not in self._STOP and len(tok) > 1 and not tok.isdigit():
+                out.append(self._stem(tok))
+        return out
+
+
 class ViSyllableTerms(TermStrategy):
     """Vietnamese syllable-level terms: Unicode NFC normalization, lowercase, preserves Vietnamese
     diacritics and legal document codes (e.g. 100/2019/nđ-cp), removes punctuation, single-char
@@ -66,11 +100,16 @@ class ViSyllableTerms(TermStrategy):
 
 class ViWordTerms(TermStrategy):
     """Vietnamese word-segmented terms using CRF word segmentation (pyvi ViTokenizer):
-    Unicode NFC normalization, preserves legal document codes, joins multi-syllable compound
-    words with '_' (e.g. 'tài_sản', 'pháp_luật', 'nhà_thầu'), removes stopwords and noise."""
+    Unicode NFC normalization, preserves legal document codes, expands universal Vietnamese legal
+    abbreviations (VI_ABBREV), joins multi-syllable compound words with '_' (e.g. 'tài_sản',
+    'pháp_luật', 'nhà_thầu'), removes stopwords and noise."""
 
     name = "vi-word"
     _CODE = re.compile(_LEGAL_CODE, re.IGNORECASE)
+    _ABBREV = re.compile(
+        r"(?<![^\W_])(" + "|".join(sorted(VI_ABBREV, key=len, reverse=True)) + r")(?![^\W_])",
+        re.IGNORECASE,
+    )
     _TOKEN = re.compile(r"[^\W_]+(?:_[^\W_]+)*")
 
     def __init__(self):
@@ -88,7 +127,8 @@ class ViWordTerms(TermStrategy):
             codes[key] = m.group(0).lower()
             return f" {key} "
         masked = self._CODE.sub(_mask, norm)
-        segmented = self._tokenize(masked).lower()
+        expanded = self._ABBREV.sub(lambda m: VI_ABBREV[m.group(1).lower()], masked)
+        segmented = self._tokenize(expanded).lower()
         out = []
         for w in self._TOKEN.findall(segmented):
             w = codes.get(w, w)

@@ -25,3 +25,32 @@ VI_STOPWORDS = frozenset({
     "chỉ_có", "phải_có", "được_phép", "có_những", "của_các", "trong_các",
     "tất_nhiên", "nhất_định", "nói_chung", "nói_riêng",
 })
+
+# Standard public Vietnamese legal abbreviations (domain knowledge, not tuned on qrels).
+VI_ABBREV = {
+    "bh": "bảo hiểm",
+    "bhxh": "bảo hiểm xã hội",
+    "bhyt": "bảo hiểm y tế",
+    "bhtn": "bảo hiểm thất nghiệp",
+    "cccd": "căn cước công dân",
+    "cmnd": "chứng minh nhân dân",
+    "vn": "việt nam",
+    "ubnd": "ủy ban nhân dân",
+    "hđnd": "hội đồng nhân dân",
+    "gplx": "giấy phép lái xe",
+    "tnhh": "trách nhiệm hữu hạn",
+    "gtgt": "giá trị gia tăng",
+    "tncn": "thu nhập cá nhân",
+    "tndn": "thu nhập doanh nghiệp",
+    "blhs": "bộ luật hình sự",
+    "blds": "bộ luật dân sự",
+    "bltths": "bộ luật tố tụng hình sự",
+    "blttds": "bộ luật tố tụng dân sự",
+    "vphc": "vi phạm hành chính",
+    "qsdđ": "quyền sử dụng đất",
+    "pccc": "phòng cháy chữa cháy",
+    "atgt": "an toàn giao thông",
+    "hđlđ": "hợp đồng lao động",
+    "nlđ": "người lao động",
+    "nsdlđ": "người sử dụng lao động",
+}

@@ -168,23 +168,17 @@ class BM25Positional(BM25):
                 j += 1
         return ptf
 
-    def rank(self, index, query):
-        if not hasattr(index, "doc_positions"):
-            raise TypeError("BM25Positional requires a PositionalIndex")
-        ranked = super().rank(index, query)
+    def _apply_proximity(self, index, query, ranked):
         if len(query) < 2 or not ranked:
             return ranked
-
         pairs = [(query[i], query[i + 1], 0.5 * (self.idf(index, query[i]) + self.idf(index, query[i + 1])))
                  for i in range(len(query) - 1) if query[i] != query[i + 1]]
         if not pairs:
             return ranked
-
         from index.index import _vbyte_decode_gaps
         head = ranked[:self.rerank_k]
         tail = ranked[self.rerank_k:]
         top_set = {d for d, _ in head}
-        # Single scan per unique query term instead of binary-searching per candidate doc
         doc_pos = {}
         for t in {x for a, b, _ in pairs for x in (a, b)}:
             pos_by_doc = {}
@@ -212,3 +206,152 @@ class BM25Positional(BM25):
             boosted.append((docid, base_score + self.alpha * prox_bonus))
         boosted.sort(key=lambda x: -x[1])
         return boosted + tail
+
+    def rank(self, index, query):
+        if not hasattr(index, "doc_positions"):
+            raise TypeError("BM25Positional requires a PositionalIndex")
+        return self._apply_proximity(index, query, super().rank(index, query))
+
+
+class LMDirichlet(RankingModel):
+    """Unigram Language Model with Dirichlet Prior Smoothing (Slide-08-01; Zhai & Lafferty, 2001):
+        p(t | M_d) = (tf(t, d) + mu * p(t | D)) / (|d| + mu),   p(t | D) = F_t / sum_v F_v
+        RSV(d, q)  = sum_{t in q & d} ln(1 + tf(t, d) / (mu * p(t | D))) + |q| * ln(mu / (|d| + mu))
+    Term-at-a-time over matching documents; collection frequencies cached lazily once per index."""
+
+    name = "lm-dir"
+
+    def __init__(self, mu=2000.0):
+        self.mu = float(mu)
+        self._coll_cache = {}
+
+    def _coll_probs(self, index) -> dict[str, float]:
+        key = id(index)
+        probs = self._coll_cache.get(key)
+        if probs is not None:
+            return probs
+        total = max(index.total_tokens, 1)
+        probs = {t: sum(item[1] for item in plist) / total
+                 for t, plist in index._postings.items()}
+        self._coll_cache[key] = probs
+        return probs
+
+    def rank(self, index, query) -> list[tuple[str, float]]:
+        if not query:
+            return []
+        probs = self._coll_probs(index)
+        dlen = index._doc_len
+        mu = self.mu
+        log = math.log
+        acc = {}
+        matched_q_len = 0
+        for t in query:
+            p_bg = probs.get(t, 0.0)
+            if p_bg <= 0.0:
+                continue
+            matched_q_len += 1
+            denom = mu * p_bg
+            for item in index._postings.get(t, ()):
+                docid, tf = item[0], item[1]
+                acc[docid] = acc.get(docid, 0.0) + log(1.0 + tf / denom)
+        if not acc:
+            return []
+        scored = [(d, s + matched_q_len * log(mu / (dlen[d] + mu))) for d, s in acc.items()]
+        return sorted(scored, key=lambda x: -x[1])
+
+
+class BM25PRF(BM25Positional):
+    """Okapi BM25 + Pseudo-Relevance Feedback (Slide-07-01; Robertson Offer Weight expansion).
+
+    Pass 1: Initial ranking using BM25Positional (if PositionalIndex) or BM25 (if InvertedIndex).
+    Feedback: Extracts top `fb_terms` expansion terms from the top `fb_docs` pseudo-relevant documents
+              using Robertson-Sparck Jones Offer Weight OW(t) = r_t * w_RSJ(t).
+    Pass 2: Re-scores corpus with original query (weight 1.0) + expansion terms (weight `beta`),
+            plus positional proximity bonus on original query pairs when given PositionalIndex.
+    """
+
+    name = "bm25-prf"
+
+    def __init__(self, k1=1.2, b=0.75, alpha=0.5, window=4, rerank_k=100,
+                 fb_docs=5, fb_terms=10, beta=0.25):
+        super().__init__(k1=k1, b=b, alpha=alpha, window=window, rerank_k=rerank_k)
+        self.fb_docs = fb_docs
+        self.fb_terms = fb_terms
+        self.beta = beta
+        self._fwd_cache = {}
+
+    def _doc_terms(self, index) -> dict[str, list[str]]:
+        """Lazy in-memory forward map {docid: [discriminative terms]} built once per index."""
+        key = id(index)
+        fwd = self._fwd_cache.get(key)
+        if fwd is not None:
+            return fwd
+        max_df = max(2, int(0.25 * index.N))
+        fwd = {}
+        for t, plist in index._postings.items():
+            df = len(plist)
+            if 2 <= df <= max_df:
+                for item in plist:
+                    fwd.setdefault(item[0], []).append(t)
+        self._fwd_cache[key] = fwd
+        return fwd
+
+    def _expand_terms(self, index, query_set: set[str], top_docs: list[str]) -> list[tuple[str, float]]:
+        M = len(top_docs)
+        if M < 2:
+            return []
+        fwd = self._doc_terms(index)
+        r_counts = Counter()
+        for d in top_docs:
+            for t in fwd.get(d, ()):
+                if t not in query_set:
+                    r_counts[t] += 1
+
+        N = index.N
+        scored = []
+        min_r = 2 if M >= 3 else 1
+        for t, r in r_counts.items():
+            if r < min_r:
+                continue
+            df = index.df(t)
+            num = (r + 0.5) * max(N - df - M + r + 0.5, 0.5)
+            den = (M - r + 0.5) * max(df - r + 0.5, 0.5)
+            rsj = math.log(num / den)
+            if rsj > 0.0:
+                scored.append((t, r * rsj))
+        if not scored:
+            return []
+        scored.sort(key=lambda x: -x[1])
+        top_exp = scored[:self.fb_terms]
+        max_ow = top_exp[0][1]
+        return [(t, self.beta * ow / max_ow) for t, ow in top_exp]
+
+    def rank(self, index, query) -> list[tuple[str, float]]:
+        if not query:
+            return []
+        use_pos = hasattr(index, "doc_positions")
+        pass1 = super().rank(index, query) if use_pos else BM25.rank(self, index, query)
+        if not pass1:
+            return []
+        top_docs = [d for d, _ in pass1[:self.fb_docs]]
+        exp_terms = self._expand_terms(index, set(query), top_docs)
+        if not exp_terms:
+            return pass1
+
+        # Weighted BM25 over original query (weight 1.0) + feedback expansion terms (weight <= beta)
+        weighted_q = [(t, 1.0) for t in query] + exp_terms
+        acc = {}
+        k1, b, avgdl = self.k1, self.b, index.avgdl
+        dlen = index._doc_len
+        base_norm = k1 * (1.0 - b)
+        len_coef = k1 * b / avgdl
+        for t, q_w in weighted_q:
+            plist = index._postings.get(t)
+            if not plist:
+                continue
+            scale = q_w * self.idf(index, t) * (k1 + 1.0)
+            for item in plist:
+                docid, tf = item[0], item[1]
+                acc[docid] = acc.get(docid, 0.0) + scale * tf / (tf + base_norm + len_coef * dlen[docid])
+        ranked = sorted(acc.items(), key=lambda x: -x[1])
+        return self._apply_proximity(index, query, ranked) if use_pos else ranked
