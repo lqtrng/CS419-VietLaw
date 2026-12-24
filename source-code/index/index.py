@@ -2,6 +2,7 @@
 # Built indexes are stored in index/storage/ as <name>.pkl.
 import os
 import pickle
+from array import array
 
 import numpy as np
 
@@ -35,6 +36,57 @@ def _vbyte_decode_gaps(data: bytes) -> list[int]:
     return out
 
 
+class DocTerms:
+    """The documents after term extraction: docid -> its terms in order. Not an index: finding a term means scanning.
+
+    Every index of a dataset and term strategy is built from this one file, so they always hold the same terms.
+    Without a positional index, it is also what the brute-force search for positions scans.
+    Stored in index/storage/ as <name>-docs.pkl, each term as its number in the vocabulary."""
+
+    def __init__(self, vocab: list, rows: dict):
+        self._vocab, self._rows = vocab, rows       # rows: {docid: array of term numbers}
+        self._id = {t: i for i, t in enumerate(vocab)}
+
+    @classmethod
+    def build(cls, docs):
+        """docs: iterable of (docid, list of terms)."""
+        ids, rows = {}, {}
+        for docid, terms in docs:
+            rows[docid] = array("I", [ids.setdefault(t, len(ids)) for t in terms])
+        return cls(list(ids), rows)
+
+    def __iter__(self):
+        for docid, row in self._rows.items():
+            yield docid, [self._vocab[i] for i in row]
+
+    def scan(self, docid, terms) -> dict[str, list[int]]:
+        """Brute force: read the whole document once and note where each of the terms occurs."""
+        found = {self._id[t]: [] for t in terms if t in self._id}
+        for pos, i in enumerate(self._rows[docid]):
+            if i in found:
+                found[i].append(pos)
+        return {self._vocab[i]: positions for i, positions in found.items()}
+
+    @staticmethod
+    def path(name):
+        return os.path.join(InvertedIndex.STORE, f"{name}-docs.pkl")
+
+    def save(self, name):
+        os.makedirs(InvertedIndex.STORE, exist_ok=True)
+        with open(self.path(name), "wb") as f:
+            pickle.dump((self._vocab, self._rows), f, protocol=pickle.HIGHEST_PROTOCOL)
+
+    @classmethod
+    def load_or_build(cls, name, docs, terms):
+        """The stored file, or extract the terms of docs() (a callable) and store them."""
+        if os.path.exists(cls.path(name)):
+            with open(cls.path(name), "rb") as f:
+                return cls(*pickle.load(f))
+        doc_terms = cls.build((docid, terms(text)) for docid, text in docs())
+        doc_terms.save(name)
+        return doc_terms
+
+
 class InvertedIndex:
     """Inverted index built by hand: term -> postings list of (docid, tf), plus document lengths.
 
@@ -50,6 +102,7 @@ class InvertedIndex:
         self._doc_len = doc_len              # {docid: number of terms}
         self.N = len(doc_len)
         self.avgdl = sum(doc_len.values()) / max(self.N, 1)
+        self.doc_terms = None                # callable giving the DocTerms, needed only by positions_in
 
     @classmethod
     def build(cls, docs, terms):
@@ -69,6 +122,17 @@ class InvertedIndex:
 
     def df(self, term) -> int:
         return len(self._postings.get(term, ()))
+
+    def positions_in(self, terms, docids) -> dict[str, dict[str, list[int]]]:
+        """{term: {docid: positions}} for the given documents. This index has no positions: brute force."""
+        if self.doc_terms is None:
+            raise ValueError("an index without positions needs doc_terms to look for them")
+        out, doc_terms = {t: {} for t in terms}, self.doc_terms()
+        for docid in docids:
+            for t, positions in doc_terms.scan(docid, terms).items():
+                if positions:
+                    out[t][docid] = positions
+        return out
 
     def doc_len(self, docid) -> int:
         return self._doc_len[docid]
@@ -137,6 +201,12 @@ class PositionalIndex(InvertedIndex):
 
     def positions(self, term) -> list[tuple[str, list[int]]]:
         return [(d, _vbyte_decode_gaps(raw)) for d, _, raw in self._postings.get(term, ())]
+
+    def positions_in(self, terms, docids) -> dict[str, dict[str, list[int]]]:
+        """Same result as InvertedIndex.positions_in, read from the postings: one pass per term, no document is read."""
+        docids = set(docids)
+        return {t: {d: _vbyte_decode_gaps(raw) for d, _, raw in self._postings.get(t, ()) if d in docids}
+                for t in terms}
 
     def doc_positions(self, term: str, docid: str) -> list[int]:
         """Binary search corpus-ordered postings for docid and VByte-decode its position list."""

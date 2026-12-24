@@ -12,7 +12,7 @@ class HybridPipeline(Pipeline):
     3. With a reranker, rescore the top rerank_k documents, each read through its passage closest to the query.
        They stay above the rest (score 1 + relevance); the documents below keep their RRF order."""
 
-    def __init__(self, sparse, dense, reranker=None, rrf_k=60, rerank_k=50, sparse_weight=0.25):
+    def __init__(self, sparse, dense, reranker=None, rrf_k=60, rerank_k=50, sparse_weight=0.5):
         if sparse.dataset is not dense.dataset:
             raise ValueError("both pipelines must search the same dataset")
         self.dataset, self.sparse, self.dense = sparse.dataset, sparse, dense

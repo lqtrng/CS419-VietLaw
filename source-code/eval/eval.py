@@ -11,7 +11,7 @@ from hybrid import HybridPipeline  # noqa: E402
 from index.index import InvertedIndex, PositionalIndex  # noqa: E402
 from pipeline import Dataset  # noqa: E402
 from query.query import BM25, BM25PRF, BM25Positional, LMDirichlet, TFIDF  # noqa: E402
-from terms.terms import PorterTerms, SnowballTerms, ViSyllableTerms, ViWordTerms  # noqa: E402
+from terms.terms import BestStratTerms, PorterTerms, SnowballTerms, ViSyllableTerms, ViWordTerms  # noqa: E402
 
 
 class Report:
@@ -90,12 +90,14 @@ class Evaluator:
 def main():
     """Usage (from source-code/):
     python eval/eval.py DATASET [--collection NAME] [--pipeline bm25|dense|hybrid]
-      bm25, hybrid:  [--terms porter|snowball|vi-syllable|vi-word]
+      bm25, hybrid:  [--terms porter|snowball|vi-syllable|vi-word|best-strat]
                      [--model tfidf|bm25|lm-dir|bm25-pos|bm25-prf]   (default: bm25; bm25-pos in hybrid)
                      [--index inv|pos]
-      hybrid:        [--rrf-k 60] [--bm25-weight 0.25] [--rerank] [--rerank-k 50]
+        bm25-pos and bm25-prf need term positions. --index pos reads them from the positional index; --index inv
+        turns it off and finds them by brute force, scanning each candidate document. Same ranking, slower.
+      hybrid:        [--rrf-k 60] [--bm25-weight 0.5] [--rerank] [--rerank-k 50]
     dense and hybrid need the models: python download_models.py"""
-    terms = {c.name: c for c in (PorterTerms, SnowballTerms, ViSyllableTerms, ViWordTerms)}
+    terms = {c.name: c for c in (PorterTerms, SnowballTerms, ViSyllableTerms, ViWordTerms, BestStratTerms)}
     models = {c.name: c for c in (TFIDF, BM25, LMDirichlet, BM25Positional, BM25PRF)}
     indexes = {c.name: c for c in (InvertedIndex, PositionalIndex)}
     ap = argparse.ArgumentParser()
@@ -106,7 +108,7 @@ def main():
     ap.add_argument("--model", choices=models)
     ap.add_argument("--index", choices=indexes)
     ap.add_argument("--rrf-k", type=int, default=60)
-    ap.add_argument("--bm25-weight", type=float, default=0.25)
+    ap.add_argument("--bm25-weight", type=float, default=0.5)
     ap.add_argument("--rerank", action="store_true")
     ap.add_argument("--rerank-k", type=int, default=50)
     a = ap.parse_args()

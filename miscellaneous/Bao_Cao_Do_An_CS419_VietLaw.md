@@ -30,6 +30,21 @@ Hai bộ ngữ liệu đọc-chỉ (`datasets/`) trong đồ án có đặc trư
 - **Văn bản rất dài và phân tán độ dài cực lớn:** Tài liệu ngắn nhất chỉ 61 từ (thông tư ban hành quy định kèm theo), trong khi Bộ luật/Nghị định chi tiết lên tới 190.223 từ (`avg = 6.689` từ/văn bản), dài gấp >70 lần Cranfield.
 - **Tồn tại nhiễu mã hóa Unicode:** Có 332/3.090 tài liệu ở dạng tổ hợp NFD (không chuẩn NFC); nếu không chuẩn hóa NFC, cùng một chữ tiếng Việt như *"thông tư"* sẽ tạo ra 2 term tách biệt trong từ điển.
 - **Truy vấn dạng câu hỏi tự nhiên:** Độ dài trung bình 19,0 từ (từ 4 đến 44 từ), xuất hiện nhiều từ nghi vấn (*như thế nào, bao nhiêu, có ... không, được quy định*) và cụm từ khóa pháp lý đa âm tiết (*chứng chỉ lưu ký, tài sản công, giấy phép lái tàu*).
+- **Văn bản có cấu trúc cố định theo thể thức:** Theo quy định về thể thức văn bản quy phạm pháp luật [11], mỗi văn bản gồm ba phần: *mở đầu*, *nội dung* và *kết thúc*, có thể kèm *phụ lục*. Các thành phần của phần mở đầu và kết thúc lặp lại gần như nguyên văn ở hầu hết văn bản trong `vbpl` (bảng dưới; tỷ lệ đếm trên 3.090 văn bản).
+
+| Phần | Thành phần | Công dụng pháp lý | Tỷ lệ văn bản có |
+| :--- | :--- | :--- | :---: |
+| Mở đầu | Quốc hiệu, tiêu ngữ | Xác định văn bản của Nhà nước CHXHCN Việt Nam | 75,7% |
+| | Tên cơ quan ban hành | Cho biết ai ban hành, thẩm quyền đến đâu | — |
+| | Số, ký hiệu | Định danh duy nhất, dùng để viện dẫn | 74,2% (dòng "Số: …") |
+| | Địa danh, ngày ban hành | Mốc thời gian ban hành | 69,8% |
+| | Tên văn bản (loại + trích yếu) | Tóm tắt nội dung điều chỉnh | 100% (dòng tiêu đề) |
+| | Căn cứ ban hành ("Căn cứ…", "Theo đề nghị của…") | Cơ sở pháp lý và thẩm quyền ban hành | 99,4% |
+| Nội dung | Phần, chương, mục, điều, khoản, điểm | Các quy phạm: ai phải làm gì, được làm gì | 100% |
+| Kết thúc | Chức vụ, họ tên, chữ ký người có thẩm quyền | Xác nhận văn bản có giá trị pháp lý | 57,4% ("KT.", "TM.", "TL.") |
+| | Dấu | Xác thực văn bản | 0% (văn bản số chỉ ghi "(Đã ký)") |
+| | Nơi nhận | Gửi tới cơ quan thi hành, lưu trữ | 22,8% |
+| Đính kèm | Phụ lục, mẫu biểu | Có giá trị như văn bản chính | 26,0% |
 
 ---
 
@@ -107,6 +122,24 @@ Chúng tôi thiết kế và so sánh hai chiến lược chọn term chuyên bi
   - `vi-syllable`: `['việc', 'sử', 'dụng', 'tài', 'sản', 'công', 'cơ', 'quan', 'quyên', 'góp', 'thiện', 'trái', 'quy', 'định', 'pháp', 'luật']` → Nhận thấy **`"từ"`** trong *"từ thiện"* bị xóa vì trùng với giới từ *"từ"* trong danh sách stopword! Hệ quả: từ khóa còn lại là `"thiện"` khớp nhiễu với `df = 829` văn bản (như *"hoàn thiện"*, *"cải thiện"*).
   - `vi-word`: `['việc', 'sử_dụng', 'tài_sản', 'công', 'cơ_quan', 'quyên_góp', 'từ_thiện', 'trái', 'quy_định', 'pháp_luật']` → Tách từ trước khi lọc stopword bảo toàn nguyên vẹn **`"từ_thiện"`** (`df = 56`, tăng mạnh lực phân giải!) đồng thời gom `tài_sản`, `cơ_quan`, `quyên_góp`, `pháp_luật`.
 - **Bảo toàn mã hiệu trong `doc=598` (*Nghị định số 100/2019/NĐ-CP*):** Cả `vi-syllable` và `vi-word` đều trích xuất nguyên vẹn term `100/2019/nđ-cp` thay vì bị xé thành `['100', '2019', 'nđ', 'cp']`.
+
+#### d) Loại bỏ các phần không mang nội dung trước khi chọn term
+Dựa trên cấu trúc văn bản ở mục 1.2, trước khi tách từ, hệ thống loại bỏ các thành phần của phần mở đầu và kết thúc không giúp phân biệt văn bản, kể cả các thành phần gây nhiễu hoặc ít giá trị. Phần mở đầu chỉ được xét trong đoạn trước chương hoặc điều đầu tiên, để không xóa nhầm nội dung các điều luật.
+
+| Thành phần | Xử lý | Lý do |
+| :--- | :---: | :--- |
+| Quốc hiệu, tiêu ngữ | Xóa | Giống hệt nhau ở mọi văn bản nên không phân biệt được văn bản này với văn bản khác. |
+| Tên cơ quan ban hành | Xóa (ít giá trị) | Đã có trong ký hiệu văn bản (`TT-BTC` = Bộ Tài chính); một cơ quan ban hành hàng trăm văn bản nên phân biệt kém. |
+| Số, ký hiệu | **Giữ** | Mỗi văn bản một số hiệu; câu hỏi nêu số hiệu thì khớp đúng văn bản ngay. |
+| Địa danh, ngày ban hành | Xóa | "Hà Nội, ngày… tháng… năm…" có ở gần như mọi văn bản; người hỏi hiếm khi hỏi theo ngày ký. |
+| Tên văn bản | **Giữ** | Cô đọng đúng chủ đề văn bản, trùng nhiều với từ ngữ trong câu hỏi. |
+| Căn cứ ban hành | Xóa (gây nhiễu) | Liệt kê tên và số hiệu các văn bản *khác*: hỏi về luật A thì mọi văn bản "căn cứ luật A" đều khớp nhầm. |
+| Phần nội dung | **Giữ** | Câu trả lời cho câu hỏi nằm ở đây. |
+| Chức vụ, họ tên, chữ ký | Xóa | Tên người ký và chức vụ không liên quan nội dung; người hỏi không tìm theo người ký. |
+| Nơi nhận | Xóa | Danh sách cơ quan mang tính thủ tục ("Như trên; Lưu: VT"), làm văn bản khớp nhầm với câu hỏi có tên cơ quan. |
+| Phụ lục, mẫu biểu | **Giữ** | Có nhiều chỗ trống vô nghĩa, nhưng câu hỏi về "mẫu đơn", "biểu phí" lại cần đúng phần này; có văn bản mà phần quy định chi tiết nằm ở phần đính kèm (xem trường hợp `qid=1377`, mục 5.3). |
+
+Các thành phần bị xóa chiếm khoảng 2,75% số ký tự của toàn ngữ liệu. Tỷ lệ nhỏ vì mỗi thành phần chỉ dài vài dòng, nhưng chúng lặp lại ở hầu hết văn bản; riêng với các văn bản ngắn dạng "ban hành kèm theo", phần mở đầu và kết thúc có thể chiếm hơn một nửa văn bản. Bước này phải chạy trước tách từ và lọc stopword: các thành phần trên được nhận diện theo khối, còn stopword nằm xen trong câu và là một phần của từ ghép (*từ* trong *từ thiện*, *và* trong *Bộ Nông nghiệp và Phát triển nông thôn*), nên lọc stopword quá sớm sẽ làm hỏng bước tách từ.
 
 ---
 
@@ -301,4 +334,5 @@ Chạy trực tiếp qua `eval/eval.py` trên cả hai chiến lược tiếng A
 [7] Robertson, S. E., & Walker, S. (1994). Some simple effective approximations to the 2-Poisson model for probabilistic weighted retrieval. *Proceedings of SIGIR '94*, pp. 232–241.  
 [8] Robertson, S., & Zaragoza, H. (2009). The Probabilistic Relevance Framework: BM25 and Beyond. *Foundations and Trends in Information Retrieval*, 3(4), 333–389.  
 [9] Tran, V. T. (2017). *PyVi: Vietnamese Tokenizer (CRF-based Word Segmentation)*. https://github.com/trungtv/pyvi  
-[10] Zhai, C., & Lafferty, J. (2001). A study of smoothing methods for language models applied to ad hoc information retrieval. *Proceedings of SIGIR '01*, pp. 334–342.
+[10] Zhai, C., & Lafferty, J. (2001). A study of smoothing methods for language models applied to ad hoc information retrieval. *Proceedings of SIGIR '01*, pp. 334–342.  
+[11] Chính phủ (2016). *Nghị định số 34/2016/NĐ-CP quy định chi tiết một số điều và biện pháp thi hành Luật Ban hành văn bản quy phạm pháp luật* (sửa đổi, bổ sung bởi Nghị định số 154/2020/NĐ-CP).

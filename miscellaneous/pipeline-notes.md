@@ -62,8 +62,6 @@ w = 0.5 là RRF gốc: hai nhánh có trọng số bằng nhau.
 
 Hai dòng RRF trộn lexical với semantic chưa qua cross-encoder. Chưa đo MAP của pipeline đầy đủ có cross-encoder trên toàn bộ truy vấn.
 
-## Code trên `main` còn lệch với bản chốt
+## Chỗ code còn khác slide
 
-- Chưa có `best-strat`, chế độ brute force và công thức bỏ idf.
-- RRF đang để w mặc định là 0.25, chưa phải 0.5.
-- Cross-encoder chạy sau khi trộn hai nhánh, không phải trong nhánh semantic như slide.
+Cross-encoder (`--rerank`, mặc định tắt) chạy sau khi trộn hai nhánh, không phải trong nhánh semantic như slide.

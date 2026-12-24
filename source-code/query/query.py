@@ -130,12 +130,15 @@ class BM25(RankingModel):
 
 
 class BM25Positional(BM25):
-    """BM25 + ordered phrase/proximity scoring using PositionalIndex.
+    """BM25 + ordered phrase/proximity scoring.
+    The positions come from the index: read from a PositionalIndex, or found by brute force with an InvertedIndex.
+    The ranking is the same either way.
 
     Phase 1: Term-at-a-time BM25 across all matching documents.
     Phase 2: For the top `rerank_k` candidates, extracts positions in a single pass per query term
              and applies two-pointer proximity scoring over consecutive query term pairs (q_i, q_{i+1}):
              ptf(q_i, q_{i+1}, d) = sum over 1 <= p2 - p1 <= window of 1 / (p2 - p1).
+             Each pair adds alpha * ptf * (k1 + 1) / (ptf + k1 * (1 - b + b * |d| / avgdl)).
     """
 
     name = "bm25-pos"
@@ -171,21 +174,12 @@ class BM25Positional(BM25):
     def _apply_proximity(self, index, query, ranked):
         if len(query) < 2 or not ranked:
             return ranked
-        pairs = [(query[i], query[i + 1], 0.5 * (self.idf(index, query[i]) + self.idf(index, query[i + 1])))
-                 for i in range(len(query) - 1) if query[i] != query[i + 1]]
+        pairs = [(a, b) for a, b in zip(query, query[1:]) if a != b]
         if not pairs:
             return ranked
-        from index.index import _vbyte_decode_gaps
         head = ranked[:self.rerank_k]
         tail = ranked[self.rerank_k:]
-        top_set = {d for d, _ in head}
-        doc_pos = {}
-        for t in {x for a, b, _ in pairs for x in (a, b)}:
-            pos_by_doc = {}
-            for docid, _, raw in index._postings.get(t, ()):
-                if docid in top_set:
-                    pos_by_doc[docid] = _vbyte_decode_gaps(raw)
-            doc_pos[t] = pos_by_doc
+        doc_pos = index.positions_in({x for pair in pairs for x in pair}, [d for d, _ in head])
 
         k1, b, avgdl = self.k1, self.b, index.avgdl
         dlen = index._doc_len
@@ -193,7 +187,7 @@ class BM25Positional(BM25):
         for docid, base_score in head:
             norm = k1 * (1.0 - b + b * dlen[docid] / avgdl)
             prox_bonus = 0.0
-            for t1, t2, pair_idf in pairs:
+            for t1, t2 in pairs:
                 p1 = doc_pos[t1].get(docid)
                 if not p1:
                     continue
@@ -202,14 +196,12 @@ class BM25Positional(BM25):
                     continue
                 ptf = self._pair_proximity_tf(p1, p2, self.window)
                 if ptf > 0.0:
-                    prox_bonus += pair_idf * ptf * (k1 + 1.0) / (ptf + norm)
+                    prox_bonus += ptf * (k1 + 1.0) / (ptf + norm)
             boosted.append((docid, base_score + self.alpha * prox_bonus))
         boosted.sort(key=lambda x: -x[1])
         return boosted + tail
 
     def rank(self, index, query):
-        if not hasattr(index, "doc_positions"):
-            raise TypeError("BM25Positional requires a PositionalIndex")
         return self._apply_proximity(index, query, super().rank(index, query))
 
 
@@ -263,11 +255,11 @@ class LMDirichlet(RankingModel):
 class BM25PRF(BM25Positional):
     """Okapi BM25 + Pseudo-Relevance Feedback (Slide-07-01; Robertson Offer Weight expansion).
 
-    Pass 1: Initial ranking using BM25Positional (if PositionalIndex) or BM25 (if InvertedIndex).
+    Pass 1: Initial ranking using BM25Positional.
     Feedback: Extracts top `fb_terms` expansion terms from the top `fb_docs` pseudo-relevant documents
               using Robertson-Sparck Jones Offer Weight OW(t) = r_t * w_RSJ(t).
     Pass 2: Re-scores corpus with original query (weight 1.0) + expansion terms (weight `beta`),
-            plus positional proximity bonus on original query pairs when given PositionalIndex.
+            plus positional proximity bonus on original query pairs.
     """
 
     name = "bm25-prf"
@@ -329,8 +321,7 @@ class BM25PRF(BM25Positional):
     def rank(self, index, query) -> list[tuple[str, float]]:
         if not query:
             return []
-        use_pos = hasattr(index, "doc_positions")
-        pass1 = super().rank(index, query) if use_pos else BM25.rank(self, index, query)
+        pass1 = super().rank(index, query)
         if not pass1:
             return []
         top_docs = [d for d, _ in pass1[:self.fb_docs]]
@@ -354,7 +345,7 @@ class BM25PRF(BM25Positional):
                 docid, tf = item[0], item[1]
                 acc[docid] = acc.get(docid, 0.0) + scale * tf / (tf + base_norm + len_coef * dlen[docid])
         ranked = sorted(acc.items(), key=lambda x: -x[1])
-        return self._apply_proximity(index, query, ranked) if use_pos else ranked
+        return self._apply_proximity(index, query, ranked)
 
 
 class DenseCosine(RankingModel):
