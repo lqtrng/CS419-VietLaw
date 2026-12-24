@@ -1,12 +1,15 @@
-# score the pipeline.py against a datasets
+# score a pipeline (bm25.py, dense.py or hybrid.py) against a dataset
 import argparse
 import os
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # source-code/, for the imports below
+from bm25 import BM25Pipeline  # noqa: E402
+from dense import DensePipeline  # noqa: E402
+from hybrid import HybridPipeline  # noqa: E402
 from index.index import InvertedIndex, PositionalIndex  # noqa: E402
-from pipeline import Dataset, Pipeline  # noqa: E402
+from pipeline import Dataset  # noqa: E402
 from query.query import BM25, BM25PRF, BM25Positional, LMDirichlet, TFIDF  # noqa: E402
 from terms.terms import PorterTerms, SnowballTerms, ViSyllableTerms, ViWordTerms  # noqa: E402
 
@@ -86,28 +89,51 @@ class Evaluator:
 
 def main():
     """Usage (from source-code/):
-    python eval/eval.py DATASET [--collection NAME]
-                                [--terms porter|snowball|vi-syllable|vi-word]
-                                [--model tfidf|bm25|lm-dir|bm25-pos|bm25-prf]
-                                [--index inv|pos]"""
+    python eval/eval.py DATASET [--collection NAME] [--pipeline bm25|dense|hybrid]
+      bm25, hybrid:  [--terms porter|snowball|vi-syllable|vi-word]
+                     [--model tfidf|bm25|lm-dir|bm25-pos|bm25-prf]   (default: bm25; bm25-pos in hybrid)
+                     [--index inv|pos]
+      hybrid:        [--rrf-k 60] [--rerank] [--rerank-k 50]
+    dense and hybrid need the models: python download_models.py"""
     terms = {c.name: c for c in (PorterTerms, SnowballTerms, ViSyllableTerms, ViWordTerms)}
     models = {c.name: c for c in (TFIDF, BM25, LMDirichlet, BM25Positional, BM25PRF)}
     indexes = {c.name: c for c in (InvertedIndex, PositionalIndex)}
     ap = argparse.ArgumentParser()
     ap.add_argument("dataset")
     ap.add_argument("--collection")
-    ap.add_argument("--terms", default="porter", choices=terms)
-    ap.add_argument("--model", default="bm25", choices=models)
-    ap.add_argument("--index", default=None, choices=indexes)
+    ap.add_argument("--pipeline", default="bm25", choices=("bm25", "dense", "hybrid"))
+    ap.add_argument("--terms", choices=terms)
+    ap.add_argument("--model", choices=models)
+    ap.add_argument("--index", choices=indexes)
+    ap.add_argument("--rrf-k", type=int, default=60)
+    ap.add_argument("--rerank", action="store_true")
+    ap.add_argument("--rerank-k", type=int, default=50)
     a = ap.parse_args()
+    if a.pipeline == "dense" and (a.terms or a.model or a.index):
+        ap.error("--terms, --model and --index are for the bm25 and hybrid pipelines")
+    if a.pipeline != "hybrid" and a.rerank:
+        ap.error("--rerank needs --pipeline hybrid")
 
-    idx_name = a.index or ("pos" if a.model == "bm25-pos" else "inv")
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     miscellaneous = os.path.join(repo, "miscellaneous")
     dataset = Dataset(os.path.join(repo, "datasets", a.dataset))
     if a.collection:
         dataset = dataset.subset(a.collection)
-    pipeline = Pipeline(dataset, terms[a.terms](), models[a.model](), index_cls=indexes[idx_name])
+
+    if a.pipeline != "dense":
+        model = models[a.model or ("bm25-pos" if a.pipeline == "hybrid" else "bm25")]()
+        pipeline = BM25Pipeline(dataset, terms[a.terms or "porter"](), model, indexes[a.index] if a.index else None)
+    if a.pipeline != "bm25":
+        from terms.encoder import BGEM3Encoder
+        dense = DensePipeline(dataset, BGEM3Encoder())
+        if a.pipeline == "dense":
+            pipeline = dense
+        else:
+            reranker = None
+            if a.rerank:
+                from query.reranker import CrossReranker
+                reranker = CrossReranker()
+            pipeline = HybridPipeline(pipeline, dense, reranker, a.rrf_k, a.rerank_k)
 
     report = Evaluator(dataset.qrels()).evaluate(pipeline)
     print(report)
