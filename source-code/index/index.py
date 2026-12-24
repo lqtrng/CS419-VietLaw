@@ -3,6 +3,8 @@
 import os
 import pickle
 
+import numpy as np
+
 
 def _vbyte_encode_gaps(positions: list[int]) -> bytes:
     """Variable-Byte encode sorted non-negative positions as delta gaps."""
@@ -207,3 +209,81 @@ def _intersect_positions(pos_a: list[int], pos_b: list[int], max_gap: int) -> li
         else:
             i += 1
     return out
+
+
+class DenseIndex:
+    """Flat (exact) vector index built by hand: one vector per passage; a document's score is that of its best passage.
+
+    spans[i] = (docid, start, end) says which part of the document vector i stands for; the passages of one
+    document are adjacent. Vectors are stored as float16 in shards <name>-00.pkl, <name>-01.pkl, ...
+    that stay under the 99 MiB file limit of RULES.md."""
+
+    name = "dense"
+    STORE = InvertedIndex.STORE
+    SHARD_BYTES = 80 * 2**20
+
+    def __init__(self, spans: list, vectors: np.ndarray):
+        self.spans = spans
+        self.vectors = vectors.astype(np.float16).astype(np.float32)  # same rounding as a stored index
+        self.docids, starts = [], []
+        for i, (docid, _, _) in enumerate(spans):
+            if not self.docids or docid != self.docids[-1]:
+                self.docids.append(docid)
+                starts.append(i)
+        self._starts = np.array(starts)
+        self._row = {d: k for k, d in enumerate(self.docids)}
+        self.N = len(self.docids)
+
+    @classmethod
+    def build(cls, docs, encoder):
+        """docs: iterable of (docid, text); encoder: gives split(), passage() and encode() (terms/encoder.py)."""
+        spans, passages = [], []
+        for docid, text in docs:
+            text = encoder.normalize(text)
+            for a, b in encoder.split(text):
+                spans.append((docid, a, b))
+                passages.append(encoder.passage(text, a, b))
+        return cls(spans, encoder.encode(passages, log=True))
+
+    def doc_scores(self, qvec) -> np.ndarray:
+        """Best passage score of every document, in the order of self.docids."""
+        return np.maximum.reduceat(self.vectors @ qvec, self._starts)
+
+    def best_passage(self, docid, qvec) -> tuple[int, int]:
+        """(start, end) of the document's passage closest to the query."""
+        k = self._row[docid]
+        a = self._starts[k]
+        b = self._starts[k + 1] if k + 1 < self.N else len(self.spans)
+        return self.spans[a + int(np.argmax(self.vectors[a:b] @ qvec))][1:]
+
+    @classmethod
+    def path(cls, name, shard=0):
+        return os.path.join(cls.STORE, f"{name}-{shard:02d}.pkl")
+
+    def save(self, name):
+        os.makedirs(self.STORE, exist_ok=True)
+        half = self.vectors.astype(np.float16)
+        step = max(1, self.SHARD_BYTES // (2 * half.shape[1]))
+        cuts = range(0, len(half), step)
+        for k, a in enumerate(cuts):
+            with open(self.path(name, k), "wb") as f:
+                pickle.dump((len(cuts), self.spans[a:a + step], half[a:a + step]), f, protocol=pickle.HIGHEST_PROTOCOL)
+
+    @classmethod
+    def load(cls, name):
+        spans, parts, k, n = [], [], 0, 1
+        while k < n:
+            with open(cls.path(name, k), "rb") as f:
+                n, s, v = pickle.load(f)
+            spans.extend(s)
+            parts.append(v)
+            k += 1
+        return cls(spans, np.concatenate(parts))
+
+    @classmethod
+    def load_or_build(cls, name, docs, encoder):
+        if os.path.exists(cls.path(name)):
+            return cls.load(name)
+        index = cls.build(docs(), encoder)
+        index.save(name)
+        return index
