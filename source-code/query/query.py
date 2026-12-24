@@ -368,11 +368,11 @@ class DenseCosine(RankingModel):
         return [(index.docids[i], float(scores[i])) for i in (-scores).argsort(kind="stable")]
 
 
-def rrf(rankings, k=60) -> list[tuple[str, float]]:
-    """Reciprocal Rank Fusion (Cormack et al., 2009): score(d) = sum over the rankings of 1 / (k + rank of d).
-    A document missing from a ranking gets nothing from it."""
+def rrf(rankings, k=60, weights=None) -> list[tuple[str, float]]:
+    """Reciprocal Rank Fusion (Cormack et al., 2009): score(d) = sum over the rankings i of w_i / (k + rank of d in i).
+    Equal weights (w_i = 1) by default. A document missing from a ranking gets nothing from it."""
     acc = {}
-    for ranking in rankings:
+    for ranking, w in zip(rankings, weights or [1.0] * len(rankings)):
         for r, (docid, _) in enumerate(ranking, 1):
-            acc[docid] = acc.get(docid, 0.0) + 1.0 / (k + r)
+            acc[docid] = acc.get(docid, 0.0) + w / (k + r)
     return sorted(acc.items(), key=lambda x: -x[1])

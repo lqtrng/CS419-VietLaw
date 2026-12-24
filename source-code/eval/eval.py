@@ -93,7 +93,7 @@ def main():
       bm25, hybrid:  [--terms porter|snowball|vi-syllable|vi-word]
                      [--model tfidf|bm25|lm-dir|bm25-pos|bm25-prf]   (default: bm25; bm25-pos in hybrid)
                      [--index inv|pos]
-      hybrid:        [--rrf-k 60] [--rerank] [--rerank-k 50]
+      hybrid:        [--rrf-k 60] [--bm25-weight 0.25] [--rerank] [--rerank-k 50]
     dense and hybrid need the models: python download_models.py"""
     terms = {c.name: c for c in (PorterTerms, SnowballTerms, ViSyllableTerms, ViWordTerms)}
     models = {c.name: c for c in (TFIDF, BM25, LMDirichlet, BM25Positional, BM25PRF)}
@@ -106,6 +106,7 @@ def main():
     ap.add_argument("--model", choices=models)
     ap.add_argument("--index", choices=indexes)
     ap.add_argument("--rrf-k", type=int, default=60)
+    ap.add_argument("--bm25-weight", type=float, default=0.25)
     ap.add_argument("--rerank", action="store_true")
     ap.add_argument("--rerank-k", type=int, default=50)
     a = ap.parse_args()
@@ -133,7 +134,7 @@ def main():
             if a.rerank:
                 from query.reranker import CrossReranker
                 reranker = CrossReranker()
-            pipeline = HybridPipeline(pipeline, dense, reranker, a.rrf_k, a.rerank_k)
+            pipeline = HybridPipeline(pipeline, dense, reranker, a.rrf_k, a.rerank_k, a.bm25_weight)
 
     report = Evaluator(dataset.qrels()).evaluate(pipeline)
     print(report)
