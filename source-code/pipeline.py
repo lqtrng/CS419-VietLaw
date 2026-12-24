@@ -1,5 +1,5 @@
 # what the three pipelines share: the dataset reader and the interface scored by eval.py
-# bm25.py = keyword search, dense.py = bge-m3, hybrid.py = both fused by RRF, then an optional cross-encoder
+# bm25.py = keyword search, dense.py = bge-m3, hybrid.py = both (dense optionally reranked by a cross-encoder) fused by RRF
 import glob
 import json
 import os

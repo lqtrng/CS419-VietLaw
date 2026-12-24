@@ -1,4 +1,4 @@
-# hybrid pipeline: bm25.py + dense.py -> Reciprocal Rank Fusion -> optional cross-encoder on the top documents
+# hybrid pipeline: bm25.py + dense.py (its top documents optionally reranked by a cross-encoder) -> Reciprocal Rank Fusion
 import time
 
 from pipeline import Pipeline
@@ -7,10 +7,10 @@ from query.query import rrf
 
 class HybridPipeline(Pipeline):
     """1. Rank the collection with the keyword pipeline and with the dense pipeline.
-    2. Fuse the two rankings by rank (RRF), since BM25 and cosine scores are on different scales;
-       the keyword ranking weighs sparse_weight, the dense ranking 1 - sparse_weight.
-    3. With a reranker, rescore the top rerank_k documents, each read through its passage closest to the query.
-       They stay above the rest (score 1 + relevance); the documents below keep their RRF order."""
+    2. With a reranker, rescore the top rerank_k documents of the dense ranking, each read through its passage
+       closest to the query. They stay above the rest, which keeps its order.
+    3. Fuse the two rankings by rank (RRF), since BM25 and cosine scores are on different scales;
+       the keyword ranking weighs sparse_weight, the dense ranking 1 - sparse_weight."""
 
     def __init__(self, sparse, dense, reranker=None, rrf_k=60, rerank_k=50, sparse_weight=0.5):
         if sparse.dataset is not dense.dataset:
@@ -22,20 +22,24 @@ class HybridPipeline(Pipeline):
     @property
     def name(self):
         rerank = f"-rerank{self.rerank_k}" if self.reranker else ""
-        return f"{self.sparse.name}+{self.dense.encoder.name}-rrf-w{self.sparse_weight:g}{rerank}"
+        return f"{self.sparse.name}+{self.dense.encoder.name}{rerank}-rrf-w{self.sparse_weight:g}"
 
     def prepare(self, texts):
         self.sparse.prepare(texts)
         self.dense.prepare(texts)
 
     def search(self, text):
-        fused = rrf([self.sparse.search(text), self.dense.search(text)], self.rrf_k,
-                    [self.sparse_weight, 1.0 - self.sparse_weight])
+        return rrf([self.sparse.search(text), self.dense_ranking(text)], self.rrf_k,
+                   [self.sparse_weight, 1.0 - self.sparse_weight])
+
+    def dense_ranking(self, text):
+        """The dense branch: cosine ranking, its top rerank_k documents reordered by the cross-encoder."""
+        ranked = self.dense.search(text)
         if self.reranker is None:
-            return fused
-        head = [d for d, _ in fused[:self.rerank_k]]
+            return ranked
+        head = [d for d, _ in ranked[:self.rerank_k]]
         scores = self.reranker.score(text, [self.dense.best_passage(d, text) for d in head])
-        return sorted(((d, 1.0 + s) for d, s in zip(head, scores)), key=lambda x: -x[1]) + fused[self.rerank_k:]
+        return sorted(((d, 1.0 + s) for d, s in zip(head, scores)), key=lambda x: -x[1]) + ranked[self.rerank_k:]
 
     def run(self):
         if self.reranker is None:
