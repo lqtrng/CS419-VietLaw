@@ -1,9 +1,9 @@
-# wiring the pipeline to be scored by eval.py
+# what the three pipelines share: the dataset reader and the interface scored by eval.py
+# bm25.py = keyword search, dense.py = bge-m3, hybrid.py = both fused by RRF, then an optional cross-encoder
 import glob
 import json
 import os
-
-from index.index import DocTerms, InvertedIndex
+from abc import ABC, abstractmethod
 
 
 class Dataset:
@@ -64,44 +64,22 @@ class Dataset:
         return out
 
 
-class Pipeline:
-    """Wires a TermStrategy, an Index class (InvertedIndex or PositionalIndex), and a RankingModel
-    over a Dataset; the index class stores its built file in index/storage/.
-    encode_query turns a query text into the form the model reads; by default the TermStrategy's terms."""
+class Pipeline(ABC):
+    """Interface read by eval.py: a name, search(text) and run()."""
 
-    def __init__(self, dataset, terms, model, encode_query=None, index_cls=InvertedIndex):
-        self.dataset, self.terms, self.model = dataset, terms, model
-        self.encode_query = encode_query or terms
-        self.index_cls = index_cls
-        self._index = self._doc_terms = None
+    dataset: Dataset
+    name: str
 
-    @property
-    def _index_suffix(self):
-        return "" if self.index_cls is InvertedIndex else f"-{self.index_cls.name}"
-
-    @property
-    def name(self):
-        return f"{self.dataset.name}-{self.terms.name}{self._index_suffix}-{self.model.name}"
-
-    @property
-    def index(self) -> InvertedIndex:
-        if self._index is None:
-            self._index = self.index_cls.load_or_build(
-                f"{self.dataset.name}-{self.terms.name}{self._index_suffix}",
-                self.doc_terms, lambda terms: terms)
-            self._index.doc_terms = self.doc_terms
-        return self._index
-
-    def doc_terms(self) -> DocTerms:
-        """The terms of every document, extracted once: both kinds of index are built from them."""
-        if self._doc_terms is None:
-            self._doc_terms = DocTerms.load_or_build(f"{self.dataset.name}-{self.terms.name}",
-                                                     self.dataset.docs, self.terms)
-        return self._doc_terms
-
+    @abstractmethod
     def search(self, text) -> list[tuple[str, float]]:
-        return self.model.rank(self.index, self.encode_query(text))
+        """[(docid, score), ...] best first."""
+        ...
+
+    def prepare(self, texts):
+        """Called by run() with every query text, for work that is cheaper in one batch."""
 
     def run(self) -> dict:
         """{qid: [(docid, score), ...] best first} for every query of the dataset."""
-        return {q: self.search(t) for q, t in self.dataset.queries()}
+        queries = self.dataset.queries()
+        self.prepare([t for _, t in queries])
+        return {q: self.search(t) for q, t in queries}

@@ -346,3 +346,24 @@ class BM25PRF(BM25Positional):
                 acc[docid] = acc.get(docid, 0.0) + scale * tf / (tf + base_norm + len_coef * dlen[docid])
         ranked = sorted(acc.items(), key=lambda x: -x[1])
         return self._apply_proximity(index, query, ranked)
+
+
+class DenseCosine(RankingModel):
+    """Exact dense retrieval on a DenseIndex: score(d, q) = max over the passages p of d of cos(p, q).
+    The query is an L2-normalized vector. Every document gets a score, so the whole collection is returned."""
+
+    name = "dense"
+
+    def rank(self, index, query):
+        scores = index.doc_scores(query)
+        return [(index.docids[i], float(scores[i])) for i in (-scores).argsort(kind="stable")]
+
+
+def rrf(rankings, k=60, weights=None) -> list[tuple[str, float]]:
+    """Reciprocal Rank Fusion (Cormack et al., 2009): score(d) = sum over the rankings i of w_i / (k + rank of d in i).
+    Equal weights (w_i = 1) by default. A document missing from a ranking gets nothing from it."""
+    acc = {}
+    for ranking, w in zip(rankings, weights or [1.0] * len(rankings)):
+        for r, (docid, _) in enumerate(ranking, 1):
+            acc[docid] = acc.get(docid, 0.0) + w / (k + r)
+    return sorted(acc.items(), key=lambda x: -x[1])
