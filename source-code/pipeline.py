@@ -3,7 +3,7 @@ import glob
 import json
 import os
 
-from index.index import InvertedIndex
+from index.index import DocTerms, InvertedIndex
 
 
 class Dataset:
@@ -73,7 +73,7 @@ class Pipeline:
         self.dataset, self.terms, self.model = dataset, terms, model
         self.encode_query = encode_query or terms
         self.index_cls = index_cls
-        self._index = None
+        self._index = self._doc_terms = None
 
     @property
     def _index_suffix(self):
@@ -88,8 +88,16 @@ class Pipeline:
         if self._index is None:
             self._index = self.index_cls.load_or_build(
                 f"{self.dataset.name}-{self.terms.name}{self._index_suffix}",
-                self.dataset.docs, self.terms)
+                self.doc_terms, lambda terms: terms)
+            self._index.doc_terms = self.doc_terms
         return self._index
+
+    def doc_terms(self) -> DocTerms:
+        """The terms of every document, extracted once: both kinds of index are built from them."""
+        if self._doc_terms is None:
+            self._doc_terms = DocTerms.load_or_build(f"{self.dataset.name}-{self.terms.name}",
+                                                     self.dataset.docs, self.terms)
+        return self._doc_terms
 
     def search(self, text) -> list[tuple[str, float]]:
         return self.model.rank(self.index, self.encode_query(text))

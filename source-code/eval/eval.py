@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 from index.index import InvertedIndex, PositionalIndex  # noqa: E402
 from pipeline import Dataset, Pipeline  # noqa: E402
 from query.query import BM25, BM25PRF, BM25Positional, LMDirichlet, TFIDF  # noqa: E402
-from terms.terms import PorterTerms, SnowballTerms, ViSyllableTerms, ViWordTerms  # noqa: E402
+from terms.terms import BestStratTerms, PorterTerms, SnowballTerms, ViSyllableTerms, ViWordTerms  # noqa: E402
 
 
 class Report:
@@ -87,10 +87,12 @@ class Evaluator:
 def main():
     """Usage (from source-code/):
     python eval/eval.py DATASET [--collection NAME]
-                                [--terms porter|snowball|vi-syllable|vi-word]
+                                [--terms porter|snowball|vi-syllable|vi-word|best-strat]
                                 [--model tfidf|bm25|lm-dir|bm25-pos|bm25-prf]
-                                [--index inv|pos]"""
-    terms = {c.name: c for c in (PorterTerms, SnowballTerms, ViSyllableTerms, ViWordTerms)}
+                                [--index inv|pos]
+    bm25-pos and bm25-prf need term positions. --index pos reads them from the positional index; --index inv turns it
+    off and finds them by brute force, scanning the terms of each candidate document. Same ranking, slower."""
+    terms = {c.name: c for c in (PorterTerms, SnowballTerms, ViSyllableTerms, ViWordTerms, BestStratTerms)}
     models = {c.name: c for c in (TFIDF, BM25, LMDirichlet, BM25Positional, BM25PRF)}
     indexes = {c.name: c for c in (InvertedIndex, PositionalIndex)}
     ap = argparse.ArgumentParser()
