@@ -59,7 +59,8 @@ w = 0.5 là RRF gốc: hai nhánh có trọng số bằng nhau.
 | Semantic (chưa rerank bằng cross-encoder) | 0.8730 |
 | RRF, w = 0.25 | 0.8888 |
 | **RRF, w = 0.5 (đã chốt)** | **0.8657** |
+| RRF, w = 0.5, semantic có cross-encoder (top 50) | 0.8616 |
 
-Hai dòng RRF trộn lexical với semantic chưa qua cross-encoder. Chưa đo MAP của pipeline đầy đủ có cross-encoder trên toàn bộ truy vấn.
+Hai dòng RRF đầu trộn lexical với semantic chưa qua cross-encoder. Dòng cuối là pipeline đầy đủ, đo trên toàn bộ 3053 truy vấn: cross-encoder không làm tăng MAP (0.8616 so với 0.8657).
 
 Cross-encoder chạy trong nhánh semantic, trước khi trộn. Bật bằng `--rerank`.
